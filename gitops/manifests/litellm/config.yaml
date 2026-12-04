@@ -1,0 +1,47 @@
+# LiteLLM: one OpenAI-compatible address (http://um890:4000/v1) for every model.
+# Your apps only ever use these three names: local-chat, cloud-chat, embed.
+#
+# To change the chat model: `ollama pull <tag>` on the Aurora (and laptop), edit the two
+# "ollama_chat/..." lines below, commit and push. Argo CD restarts LiteLLM by itself.
+model_list:
+  # Aurora GPU (RTX 2060 SUPER)
+  - model_name: local-chat
+    litellm_params:
+      model: ollama_chat/qwen3:8b
+      api_base: http://192.168.68.204:11434
+      timeout: 120
+  # Laptop GPU (RTX 4060) over Tailscale. Turn on only after the laptop's Ollama listens on
+  # the network (guide section 3.4: OLLAMA_HOST + firewall rule + `ollama pull qwen3:8b`):
+  # remove the "# " in front of the next 5 lines, commit, push.
+  # - model_name: local-chat
+  #   litellm_params:
+  #     model: ollama_chat/qwen3:8b
+  #     api_base: http://100.83.96.0:11434
+  #     timeout: 120
+  # Gemini free tier. Do not send work or personal data through it.
+  # Confirm the model ID in Google AI Studio; change it here if Google renames it.
+  - model_name: cloud-chat
+    litellm_params:
+      model: gemini/gemini-3.5-flash-lite
+      api_key: os.environ/GEMINI_API_KEY
+  # Embeddings on the UM890 CPU, always on. 768 dimensions.
+  - model_name: embed
+    litellm_params:
+      model: ollama/nomic-embed-text
+      api_base: http://ollama-embed.models.svc.cluster.local:11434
+
+router_settings:
+  routing_strategy: least-busy
+  num_retries: 1
+  allowed_fails: 1
+  cooldown_time: 300          # a sleeping GPU machine is skipped for 5 minutes
+  fallbacks:
+    - local-chat: [cloud-chat]
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 120
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL

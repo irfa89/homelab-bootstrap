@@ -1,0 +1,54 @@
+# LiteLLM gateway at http://um890:4000 (admin UI: /ui, user admin, password = master key).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: litellm
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: litellm}
+  template:
+    metadata:
+      labels: {app: litellm}
+    spec:
+      nodeSelector:
+        lab/tier: main
+      containers:
+        - name: litellm
+          image: ghcr.io/berriai/litellm:v1.110.2
+          args: ["--config", "/app/config.yaml", "--port", "4000"]
+          envFrom:
+            - secretRef:
+                name: litellm-env
+          ports:
+            - containerPort: 4000
+          readinessProbe:
+            httpGet: {path: /health/liveliness, port: 4000}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health/liveliness, port: 4000}
+            initialDelaySeconds: 120
+            periodSeconds: 30
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.yaml
+              subPath: config.yaml
+          resources:
+            requests: {memory: 512Mi}
+            limits: {memory: 2Gi}
+      volumes:
+        - name: config
+          configMap:
+            name: litellm-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: litellm
+spec:
+  type: LoadBalancer
+  selector: {app: litellm}
+  ports:
+    - port: 4000
+      targetPort: 4000

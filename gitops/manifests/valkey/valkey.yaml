@@ -1,0 +1,53 @@
+# Valkey (Redis-compatible) cache at um890:6379. Treated as disposable: no persistence, no backup.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: data
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: valkey}
+  template:
+    metadata:
+      labels: {app: valkey}
+    spec:
+      nodeSelector:
+        lab/tier: main
+      containers:
+        - name: valkey
+          image: valkey/valkey:9
+          args:
+            - --requirepass
+            - $(VALKEY_PASSWORD)
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - 512mb
+            - --maxmemory-policy
+            - allkeys-lru
+          env:
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: valkey, key: password}
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            tcpSocket: {port: 6379}
+          resources:
+            requests: {memory: 64Mi}
+            limits: {memory: 768Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: data
+spec:
+  type: LoadBalancer
+  selector: {app: valkey}
+  ports:
+    - port: 6379
+      targetPort: 6379

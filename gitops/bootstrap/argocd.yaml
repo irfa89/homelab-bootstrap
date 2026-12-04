@@ -1,0 +1,28 @@
+# Argo CD, installed by k3s's built-in Helm controller.
+#   kubectl apply -f gitops/bootstrap/argocd.yaml
+# UI: https://um890:8443  (self-signed certificate; accept the warning once)
+# Upgrade later: change "version" below and apply this file again.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: argocd
+  namespace: kube-system
+spec:
+  repo: https://argoproj.github.io/argo-helm
+  chart: argo-cd
+  version: 10.18.2
+  targetNamespace: argocd
+  createNamespace: true
+  valuesContent: |
+    global:
+      nodeSelector:
+        lab/tier: main
+    dex:
+      enabled: false
+    notifications:
+      enabled: false
+    server:
+      service:
+        type: LoadBalancer
+        servicePortHttp: 8442
+        servicePortHttps: 8443

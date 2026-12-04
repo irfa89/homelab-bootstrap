@@ -1,0 +1,76 @@
+# MLflow 3 at http://um890:5000: traces for every LangChain/LangGraph call, plus experiments.
+# Run data in Postgres (database mlflow); artifacts on a volume on the UM890.
+# The first start takes 1-2 minutes (it installs the Postgres driver).
+# allowed-hosts "*" is fine here: the service is only reachable on your LAN and tailnet.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-artifacts
+  namespace: observability
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: observability
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: mlflow}
+  template:
+    metadata:
+      labels: {app: mlflow}
+    spec:
+      nodeSelector:
+        lab/tier: main
+      containers:
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v3.18.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              pip install --no-cache-dir --quiet psycopg2-binary && \
+              exec mlflow server \
+                --host 0.0.0.0 --port 5000 \
+                --backend-store-uri "$MLFLOW_BACKEND_STORE_URI" \
+                --artifacts-destination /mlartifacts --serve-artifacts \
+                --allowed-hosts "*"
+          envFrom:
+            - secretRef:
+                name: mlflow-env
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet: {path: /health, port: 5000}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 30
+          volumeMounts:
+            - {name: artifacts, mountPath: /mlartifacts}
+          resources:
+            requests: {memory: 512Mi}
+            limits: {memory: 2Gi}
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim:
+            claimName: mlflow-artifacts
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: observability
+spec:
+  type: LoadBalancer
+  selector: {app: mlflow}
+  ports:
+    - port: 5000
+      targetPort: 5000

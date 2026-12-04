@@ -1,0 +1,38 @@
+# rag-starter at http://um890:8081 (API docs: http://um890:8081/docs).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-starter
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: rag-starter}
+  template:
+    metadata:
+      labels: {app: rag-starter}
+    spec:
+      containers:
+        - name: api
+          image: ghcr.io/irfa89/rag-starter
+          envFrom:
+            - secretRef:
+                name: rag-starter-env
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 5
+          resources:
+            requests: {memory: 256Mi}
+            limits: {memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-starter
+spec:
+  type: LoadBalancer
+  selector: {app: rag-starter}
+  ports:
+    - port: 8081
+      targetPort: 8000

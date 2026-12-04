@@ -1,0 +1,83 @@
+# Postgres 18 with pgvector (CloudNativePG "standard" image), pinned to the UM890.
+# Databases: app (your apps, pgvector enabled), litellm, mlflow.
+# Reach it from the Aurora at um890:5432; inside the cluster at pg-rw.data.svc.cluster.local:5432.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: data
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+  storage:
+    size: 30Gi
+    storageClass: local-path
+  affinity:
+    nodeSelector:
+      lab/tier: main
+  resources:
+    requests:
+      memory: 1Gi
+    limits:
+      memory: 4Gi
+  postgresql:
+    parameters:
+      shared_buffers: 512MB
+  bootstrap:
+    initdb:
+      database: app
+      owner: app
+      secret:
+        name: pg-app
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS vector;
+  managed:
+    roles:
+      - name: litellm
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pg-litellm
+      - name: mlflow
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pg-mlflow
+    services:
+      additional:
+        - selectorType: rw
+          serviceTemplate:
+            metadata:
+              name: pg-lb
+            spec:
+              type: LoadBalancer
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: litellm
+  namespace: data
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  name: litellm
+  owner: litellm
+  cluster:
+    name: pg
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: mlflow
+  namespace: data
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  name: mlflow
+  owner: mlflow
+  cluster:
+    name: pg
+  databaseReclaimPolicy: retain

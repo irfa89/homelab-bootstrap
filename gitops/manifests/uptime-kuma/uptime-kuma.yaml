@@ -1,0 +1,54 @@
+# Uptime Kuma on the Pi 4 at http://um890:3001 (any node's IP works).
+# Data lives on the Pi's SSD in /var/lib/uptime-kuma (hostPath: local-path can't run on the tainted Pi).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: uptime-kuma
+  namespace: observability
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: uptime-kuma}
+  template:
+    metadata:
+      labels: {app: uptime-kuma}
+    spec:
+      nodeSelector:
+        lab/tier: arm
+      tolerations:
+        - key: lab/arch
+          operator: Equal
+          value: arm64
+          effect: NoSchedule
+      containers:
+        - name: uptime-kuma
+          image: louislam/uptime-kuma:2
+          ports:
+            - containerPort: 3001
+          readinessProbe:
+            tcpSocket: {port: 3001}
+            initialDelaySeconds: 20
+          volumeMounts:
+            - {name: data, mountPath: /app/data}
+          resources:
+            requests: {memory: 128Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: data
+          hostPath:
+            path: /var/lib/uptime-kuma
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: uptime-kuma
+  namespace: observability
+spec:
+  type: LoadBalancer
+  selector: {app: uptime-kuma}
+  ports:
+    - port: 3001
+      targetPort: 3001

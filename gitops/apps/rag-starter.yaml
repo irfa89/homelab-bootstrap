@@ -1,0 +1,21 @@
+# Your first app. Shows Degraded (ImagePullBackOff) until GitHub Actions builds its first image.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: rag-starter
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfa89/homelab-bootstrap.git
+    targetRevision: main
+    path: gitops/manifests/rag-starter
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: apps
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

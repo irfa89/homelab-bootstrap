@@ -1,0 +1,69 @@
+# Ollama on the UM890 CPU, for embeddings only (nomic-embed-text, 768 dimensions).
+# It pulls the model by itself on start. Chat models run on the Aurora/laptop GPUs instead.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ollama-embed
+  namespace: models
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama-embed
+  namespace: models
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: ollama-embed}
+  template:
+    metadata:
+      labels: {app: ollama-embed}
+    spec:
+      nodeSelector:
+        lab/tier: main
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.17
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              ollama serve &
+              pid=$!
+              sleep 5
+              ollama pull nomic-embed-text
+              wait $pid
+          env:
+            - {name: OLLAMA_HOST, value: "0.0.0.0:11434"}
+            - {name: OLLAMA_KEEP_ALIVE, value: "24h"}
+          ports:
+            - containerPort: 11434
+          readinessProbe:
+            httpGet: {path: /api/version, port: 11434}
+          volumeMounts:
+            - {name: models, mountPath: /root/.ollama}
+          resources:
+            requests: {memory: 1Gi}
+            limits: {memory: 4Gi}
+      volumes:
+        - name: models
+          persistentVolumeClaim:
+            claimName: ollama-embed
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama-embed
+  namespace: models
+spec:
+  selector: {app: ollama-embed}
+  ports:
+    - port: 11434
+      targetPort: 11434

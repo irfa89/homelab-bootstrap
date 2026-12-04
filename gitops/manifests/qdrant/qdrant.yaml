@@ -1,0 +1,55 @@
+# Qdrant vector database at http://um890:6333 (send header "api-key: $QDRANT_API_KEY").
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: qdrant
+  namespace: data
+spec:
+  serviceName: qdrant
+  replicas: 1
+  selector:
+    matchLabels: {app: qdrant}
+  template:
+    metadata:
+      labels: {app: qdrant}
+    spec:
+      nodeSelector:
+        lab/tier: main
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:v1.19.0
+          env:
+            - name: QDRANT__SERVICE__API_KEY
+              valueFrom:
+                secretKeyRef: {name: qdrant, key: api-key}
+          ports:
+            - {name: http, containerPort: 6333}
+            - {name: grpc, containerPort: 6334}
+          readinessProbe:
+            httpGet: {path: /readyz, port: 6333}
+          volumeMounts:
+            - {name: storage, mountPath: /qdrant/storage}
+          resources:
+            requests: {memory: 512Mi}
+            limits: {memory: 2Gi}
+  volumeClaimTemplates:
+    - metadata:
+        name: storage
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 20Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+  namespace: data
+spec:
+  type: LoadBalancer
+  selector: {app: qdrant}
+  ports:
+    - {name: http, port: 6333, targetPort: 6333}
+    - {name: grpc, port: 6334, targetPort: 6334}
