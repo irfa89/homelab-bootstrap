@@ -22,6 +22,9 @@ spec:
           envFrom:
             - secretRef:
                 name: litellm-env
+          env:
+            - name: DISABLE_SCHEMA_UPDATE
+              value: "true"
           ports:
             - containerPort: 4000
           readinessProbe:
