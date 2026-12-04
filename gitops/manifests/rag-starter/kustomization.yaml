@@ -5,4 +5,4 @@ resources:
   - rag-starter.yaml
 images:
   - name: ghcr.io/irfa89/rag-starter
-    newTag: bootstrap  # replaced by GitHub Actions after each build
+    newTag: sha-ec07c75
