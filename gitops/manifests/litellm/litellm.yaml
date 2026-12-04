@@ -5,6 +5,8 @@ metadata:
   name: litellm
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels: {app: litellm}
   template:
@@ -28,7 +30,7 @@ spec:
             periodSeconds: 10
           livenessProbe:
             httpGet: {path: /health/liveliness, port: 4000}
-            initialDelaySeconds: 120
+            initialDelaySeconds: 900
             periodSeconds: 30
           volumeMounts:
             - name: config
