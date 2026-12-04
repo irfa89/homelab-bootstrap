@@ -1,6 +1,3 @@
-# Postgres 18 with pgvector (CloudNativePG "standard" image), pinned to the UM890.
-# Databases: app (your apps, pgvector enabled), litellm, mlflow.
-# Reach it from the Aurora at um890:5432; inside the cluster at pg-rw.data.svc.cluster.local:5432.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -10,12 +7,17 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   instances: 1
-  inheritedMetadata:
-    annotations:
-      container.apparmor.security.beta.kubernetes.io/postgres: unconfined
-      container.apparmor.security.beta.kubernetes.io/initdb: unconfined
-      container.apparmor.security.beta.kubernetes.io/bootstrap-controller: unconfined
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+  # Ubuntu 26.04 AppArmor blocks Postgres signalling its own processes -> run unconfined.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 26
+    runAsGroup: 26
+    fsGroup: 26
+    seccompProfile:
+      type: RuntimeDefault
+    appArmorProfile:
+      type: Unconfined
   storage:
     size: 30Gi
     storageClass: local-path
