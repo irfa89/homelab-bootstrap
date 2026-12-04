@@ -39,7 +39,7 @@ spec:
             - |
               pip install --no-cache-dir --quiet "psycopg[binary]" && \
               exec mlflow server \
-                --host 0.0.0.0 --port 5000 \
+                --host 0.0.0.0 --port 5000 --workers 2 \
                 --backend-store-uri "$MLFLOW_BACKEND_STORE_URI" \
                 --artifacts-destination /mlartifacts --serve-artifacts \
                 --allowed-hosts "*"
@@ -57,7 +57,7 @@ spec:
             - {name: artifacts, mountPath: /mlartifacts}
           resources:
             requests: {memory: 512Mi}
-            limits: {memory: 2Gi}
+            limits: {memory: 3Gi}
       volumes:
         - name: artifacts
           persistentVolumeClaim:
