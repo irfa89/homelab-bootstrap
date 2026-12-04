@@ -70,6 +70,9 @@ metadata:
   namespace: observability
 spec:
   type: LoadBalancer
+  loadBalancerSourceRanges:
+    - 192.168.68.204/32
+    - 100.64.0.0/10
   selector: {app: mlflow}
   ports:
     - port: 5000
