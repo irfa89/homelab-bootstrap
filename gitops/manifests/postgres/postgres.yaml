@@ -10,6 +10,11 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   instances: 1
+  inheritedMetadata:
+    annotations:
+      container.apparmor.security.beta.kubernetes.io/postgres: unconfined
+      container.apparmor.security.beta.kubernetes.io/initdb: unconfined
+      container.apparmor.security.beta.kubernetes.io/bootstrap-controller: unconfined
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
   storage:
     size: 30Gi
