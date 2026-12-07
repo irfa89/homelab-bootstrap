@@ -1,0 +1,21 @@
+# Lab inventory — Phase 0 bootstrap (read-only use: ping, facts).
+# Groups follow the blueprint roles (15 §3.2). Control node = aurora (manages itself locally).
+all:
+  vars:
+    ansible_user: irfa
+    ansible_python_interpreter: auto_silent
+  children:
+    k3s_server:
+      hosts:
+        um890:    {}
+    k3s_agents:
+      hosts:
+        inspiron: {}
+        pi4:      {}
+    dev:
+      hosts:
+        aurora:   {ansible_host: 192.168.68.204, ansible_connection: local}
+    k3s:
+      children:
+        k3s_server:
+        k3s_agents:
