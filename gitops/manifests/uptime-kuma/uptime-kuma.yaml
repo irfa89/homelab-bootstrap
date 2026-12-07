@@ -24,7 +24,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: uptime-kuma
-          image: louislam/uptime-kuma:2
+          image: louislam/uptime-kuma:2.5.13
           ports:
             - containerPort: 3001
           readinessProbe:
