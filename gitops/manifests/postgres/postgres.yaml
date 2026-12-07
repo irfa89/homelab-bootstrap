@@ -52,14 +52,6 @@ spec:
         login: true
         passwordSecret:
           name: pg-mlflow
-    services:
-      additional:
-        - selectorType: rw
-          serviceTemplate:
-            metadata:
-              name: pg-lb
-            spec:
-              type: LoadBalancer
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database

@@ -37,8 +37,10 @@ check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."
 check "Postgres databases litellm, mlflow" "kubectl -n data get database" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow')\" | grep -q 2"
-check "Postgres from the Aurora ($HOST:5432)" "kubectl -n data get svc pg-lb" \
-  bash -c "timeout 3 bash -c '</dev/tcp/$HOST/5432'"
+check "Postgres NOT on the LAN ($HOST:5432 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
+  bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/5432' 2>/dev/null"
+check "Valkey NOT on the LAN ($HOST:6379 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
+  bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/6379' 2>/dev/null"
 check "Valkey" "kubectl -n data logs deploy/valkey" \
   bash -c "kubectl -n data exec deploy/valkey -- valkey-cli --no-auth-warning -a '$VALKEY_PASSWORD' ping | grep -q PONG"
 

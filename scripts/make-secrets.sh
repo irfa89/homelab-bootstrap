@@ -96,10 +96,11 @@ secret apps rag-starter-env \
   --from-literal=LITELLM_API_KEY="$LITELLM_MASTER_KEY" \
   --from-literal=MLFLOW_TRACKING_URI="http://mlflow.observability.svc.cluster.local:5000"
 
-# Local .env for running rag-starter on the Aurora against the UM890
+# Local .env for running rag-starter on the Aurora against the UM890.
+# Postgres is ClusterIP only: first run  kubectl -n data port-forward svc/pg-rw 5432:5432
 APP_ENV="$REPO_DIR/apps/rag-starter/.env"
 cat > "$APP_ENV" <<EOF
-DATABASE_URL=postgresql://app:$PG_APP_PASSWORD@um890:5432/app
+DATABASE_URL=postgresql://app:$PG_APP_PASSWORD@localhost:5432/app
 LITELLM_BASE_URL=http://um890:4000/v1
 LITELLM_API_KEY=$LITELLM_MASTER_KEY
 MLFLOW_TRACKING_URI=http://um890:5000

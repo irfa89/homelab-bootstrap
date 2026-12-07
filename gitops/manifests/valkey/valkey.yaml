@@ -1,4 +1,4 @@
-# Valkey (Redis-compatible) cache at um890:6379. Treated as disposable: no persistence, no backup.
+# Valkey (Redis-compatible) cache - in-cluster only: valkey.data.svc.cluster.local:6379 (from the Aurora: kubectl -n data port-forward svc/valkey 6379). Treated as disposable: no persistence, no backup.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,7 +16,7 @@ spec:
         lab/tier: main
       containers:
         - name: valkey
-          image: valkey/valkey:9
+          image: valkey/valkey:9.2.1
           args:
             - --requirepass
             - $(VALKEY_PASSWORD)
@@ -46,7 +46,7 @@ metadata:
   name: valkey
   namespace: data
 spec:
-  type: LoadBalancer
+  type: ClusterIP
   selector: {app: valkey}
   ports:
     - port: 6379
