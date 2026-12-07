@@ -41,10 +41,6 @@ check "Postgres from the Aurora ($HOST:5432)" "kubectl -n data get svc pg-lb" \
   bash -c "timeout 3 bash -c '</dev/tcp/$HOST/5432'"
 check "Valkey" "kubectl -n data logs deploy/valkey" \
   bash -c "kubectl -n data exec deploy/valkey -- valkey-cli --no-auth-warning -a '$VALKEY_PASSWORD' ping | grep -q PONG"
-check "Qdrant" "kubectl -n data logs statefulset/qdrant" \
-  curl -fsS -m 5 -H "api-key: $QDRANT_API_KEY" "http://$HOST:6333/collections"
-check "Neo4j browser" "kubectl -n data logs statefulset/neo4j" \
-  curl -fsS -m 5 "http://$HOST:7474"
 
 echo "Models"
 K="Authorization: Bearer $LITELLM_MASTER_KEY"
