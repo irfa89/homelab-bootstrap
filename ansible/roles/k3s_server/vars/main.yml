@@ -1,0 +1,34 @@
+# Worked out from facts and from what the tasks read. Not meant to be overridden.
+k3s_server_new: "{{ not k3s_server_unit.stat.exists }}"
+k3s_server_config_differs: "{{ k3s_server_config is changed }}"
+k3s_server_tag: "{{ k3s_server_version | urlencode }}"
+k3s_server_data: /var/lib/rancher/k3s/server
+k3s_server_ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+
+# The tailnet address and name are read from the machine, because this repo is public.
+k3s_server_tailnet: "{{ (k3s_server_tailscale.stdout | from_json).Self }}"
+k3s_server_tls_san:
+  - "{{ k3s_server_ip }}"
+  - "{{ inventory_hostname }}"
+  - "{{ k3s_server_tailnet.TailscaleIPs | select('match', '^100[.]') | first }}"
+  - "{{ k3s_server_tailnet.DNSName | regex_replace('[.]$', '') }}"
+
+# kubectl runs on the Aurora, except on a new machine: the Aurora's kubeconfig may be for the old cluster.
+k3s_server_kubectl_host: "{{ inventory_hostname if k3s_server_new else 'localhost' }}"
+
+# The arguments that k3s reports in the k3s.io/node-args annotation: what it runs with, not what is on disk.
+k3s_server_want_args: >-
+  {{ ['server', '--node-ip', k3s_server_ip]
+     + (['--node-label'] | product(k3s_server_labels) | flatten)
+     + (['--tls-san'] | product(k3s_server_tls_san) | flatten)
+     + ['--write-kubeconfig-mode', '0600', '--secrets-encryption', 'true'] }}
+k3s_server_node: "{{ k3s_server_node_json.stdout | from_json }}"
+k3s_server_have_args: "{{ k3s_server_node.metadata.annotations['k3s.io/node-args'] | from_json }}"
+k3s_server_have_labels: >-
+  {{ k3s_server_node.metadata.labels.keys() | zip(k3s_server_node.metadata.labels.values()) | map('join', '=') | list }}
+
+# Only the password: from a full token (K10<CA hash>::server:<password>) a new cluster would use the
+# whole text as its password. The token on disk wins over K3S_TOKEN.
+k3s_server_password: >-
+  {{ (k3s_server_disk_token.content | b64decode if k3s_server_disk_token.content is defined else k3s_server_token)
+     | trim | split(':') | last }}

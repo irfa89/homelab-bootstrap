@@ -1,0 +1,28 @@
+- name: Is k3s installed already?
+  ansible.builtin.stat:
+    path: /etc/systemd/system/k3s.service
+    get_checksum: false
+  register: k3s_server_unit
+
+- name: Read the tailnet address and name
+  ansible.builtin.command: tailscale status --json --peers=false
+  register: k3s_server_tailscale
+  changed_when: false
+  check_mode: false
+
+# <name>-1 would end up in the certificate.
+- name: Tailscale is up, under the inventory name
+  ansible.builtin.assert:
+    that:
+      - (k3s_server_tailscale.stdout | from_json).BackendState == 'Running'
+      - k3s_server_tailnet.DNSName.split('.')[0] == inventory_hostname
+    fail_msg: Nothing changed. Run tailscale.yml first.
+    quiet: true
+
+- name: Check the server (k3s is installed already)
+  ansible.builtin.include_tasks: installed.yml
+  when: not k3s_server_new
+
+- name: Install the server (new machine)
+  ansible.builtin.include_tasks: new.yml
+  when: k3s_server_new

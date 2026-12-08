@@ -7,7 +7,8 @@ all:
   children:
     k3s_server:
       hosts:
-        um890:    {}
+        um890:
+          k3s_server_labels: [lab/tier=main]
     k3s_agents:
       hosts:
         inspiron:

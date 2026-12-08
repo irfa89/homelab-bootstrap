@@ -1,0 +1,11 @@
+node-ip: {{ k3s_server_ip }}
+node-label:
+{% for label in k3s_server_labels %}
+  - "{{ label }}"
+{% endfor %}
+tls-san:
+{% for name in k3s_server_tls_san %}
+  - {{ name }}
+{% endfor %}
+write-kubeconfig-mode: "0600"
+secrets-encryption: true

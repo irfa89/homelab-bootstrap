@@ -1,0 +1,57 @@
+# Not through "environment:", which would put the token in the sudo log.
+- name: Token for the first start
+  ansible.builtin.copy:
+    content: "K3S_TOKEN={{ k3s_server_password }}\n"
+    dest: /etc/systemd/system/k3s.service.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Read the new service
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+# timeout: the service has no start timeout, so a wrong token would hang here forever.
+- name: Start k3s
+  ansible.builtin.command: timeout 300 systemctl start k3s   # noqa: command-instead-of-module
+  changed_when: true
+
+- name: Read the token that k3s uses
+  ansible.builtin.slurp:
+    src: "{{ k3s_server_data }}/token"
+  register: k3s_server_used_token
+  retries: 12
+  delay: 5
+  until: k3s_server_used_token is succeeded
+  no_log: true
+
+- name: It is the old token
+  ansible.builtin.assert:
+    that: k3s_server_used_token.content | b64decode | trim | split(':') | last == k3s_server_password
+    quiet: true
+  no_log: true
+
+# k3s has stored it by now. The restart proves that it runs without the file, as after any reboot.
+- name: Empty the file with the token
+  ansible.builtin.copy:
+    content: ""
+    dest: /etc/systemd/system/k3s.service.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Restart k3s without it
+  ansible.builtin.command: timeout 300 systemctl restart k3s   # noqa: command-instead-of-module
+  changed_when: true
+
+- name: Start k3s at boot
+  ansible.builtin.systemd_service:
+    name: k3s
+    enabled: true
+
+- name: Check the new server
+  ansible.builtin.include_tasks: verify.yml

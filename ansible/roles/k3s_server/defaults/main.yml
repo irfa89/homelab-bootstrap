@@ -1,0 +1,15 @@
+# The role never upgrades k3s: on another version it stops. Keep equal to k3s_agent_version.
+k3s_server_version: v1.37.2+k3s1
+
+# From sha256sum-amd64.txt of the release, and install.sh at the tag of that version.
+k3s_server_binary_sha256: 265b3ee6a3198ef14033c63ef46cbb32370d83795199fb6d1b01f21575eddbda
+k3s_server_installer_sha256: ed01f89fd977bf20ac1516bbebf8370bf3ddbaa55dac8aba610956a4c78cc00b
+
+# Set per host in inventory.yml.
+k3s_server_labels: []
+
+# true: a changed config.yaml may be written, and k3s restarted. Only ever set it with -e.
+k3s_server_restart: false
+
+# New machine only, and only if the token is not on its disk already (state backup).
+k3s_server_token: "{{ lookup('ansible.builtin.env', 'K3S_TOKEN') }}"

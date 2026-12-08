@@ -1,0 +1,83 @@
+# Only reads. Used for the server as it is, after a restart, and on a new machine.
+- name: The Kubernetes API is ready
+  ansible.builtin.command: timeout 10 kubectl get --raw /readyz
+  delegate_to: "{{ k3s_server_kubectl_host }}"
+  become: "{{ k3s_server_new }}"
+  register: k3s_server_readyz
+  retries: 30
+  delay: 5
+  until: k3s_server_readyz.rc == 0
+  changed_when: false
+  check_mode: false
+
+# A restarted k3s needs a moment to report its new arguments.
+- name: Wait for the node to report
+  ansible.builtin.pause:
+    seconds: 30
+  when: k3s_server_new or k3s_server_config_differs
+
+- name: The node is Ready
+  ansible.builtin.command: kubectl wait node/{{ inventory_hostname }} --for=condition=Ready --timeout=120s
+  delegate_to: "{{ k3s_server_kubectl_host }}"
+  become: "{{ k3s_server_new }}"
+  changed_when: false
+  check_mode: false
+
+- name: Read the node
+  ansible.builtin.command: timeout 10 kubectl get node {{ inventory_hostname }} -o json
+  delegate_to: "{{ k3s_server_kubectl_host }}"
+  become: "{{ k3s_server_new }}"
+  register: k3s_server_node_json
+  changed_when: false
+  check_mode: false
+
+- name: Version, settings and labels are as in Git
+  ansible.builtin.assert:
+    that:
+      - k3s_server_node.status.nodeInfo.kubeletVersion == k3s_server_version
+      - k3s_server_have_args | sort == k3s_server_want_args | sort
+      - k3s_server_labels | difference(k3s_server_have_labels) | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }} differs from Git. Version: {{ k3s_server_node.status.nodeInfo.kubeletVersion }}, want
+      {{ k3s_server_version }}. Settings: {{ k3s_server_have_args }}, want {{ k3s_server_want_args }}.
+      Labels: {{ k3s_server_have_labels }}.
+    quiet: true
+
+- name: Read the secrets encryption status
+  ansible.builtin.command: timeout 30 /usr/local/bin/k3s secrets-encrypt status
+  register: k3s_server_encryption
+  changed_when: false
+  check_mode: false
+
+- name: Secrets encryption is on
+  ansible.builtin.assert:
+    that: k3s_server_encryption.stdout is search('Encryption Status:\s+Enabled')
+    quiet: true
+
+# On a new machine the pods still wait for their data, or for Argo CD.
+- name: Pods
+  when: not k3s_server_new
+  block:
+    - name: Every pod on the node is ready (Postgres is one of them)
+      ansible.builtin.command: >-
+        timeout 10 kubectl get pods -A -o json
+        --field-selector spec.nodeName={{ inventory_hostname }},status.phase!=Succeeded,status.phase!=Failed
+      delegate_to: localhost
+      become: false
+      register: k3s_server_pods
+      retries: "{{ 60 if k3s_server_config_differs else 3 }}"
+      delay: 5
+      until:
+        - k3s_server_pods.rc == 0
+        - (k3s_server_pods.stdout | from_json)['items'] | length > 0
+        - >-
+          (k3s_server_pods.stdout | from_json)['items'] | map(attribute='status.conditions', default=[]) | flatten
+          | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | length
+          == (k3s_server_pods.stdout | from_json)['items'] | length
+      changed_when: false
+      check_mode: false
+
+    - name: Pod network works (a preview only reports it)
+      ansible.builtin.include_role:
+        name: firewall
+        tasks_from: pod_network.yml

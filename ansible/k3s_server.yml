@@ -1,0 +1,26 @@
+# k3s server. um890 as it is now is only checked: no write, no restart.
+#   Preview: ansible-playbook k3s_server.yml -K --check --diff
+#   Apply:   ansible-playbook k3s_server.yml -K --diff
+# If config.yaml would change, the play shows the difference and stops, also in a preview. Writing it and
+# restarting k3s needs -e k3s_server_restart=true. The role never upgrades k3s and never makes a new token.
+#
+# Rebuilt um890, same name and same LAN IP:
+#   1. base.yml, tailscale.yml (see the steps there), apparmor.yml, each with -l um890.
+#   2. The server token, from one of:
+#      - the state backup: put server/db/state.db and server/token back in /var/lib/rancher/k3s (root, 0600).
+#        This is the old cluster again.
+#      - Bitwarden: read -rs K3S_TOKEN && export K3S_TOKEN      (keeps it out of the shell history)
+#        Without a state.db this is a new, empty cluster with the old token.
+#   3. k3s_server.yml, then: unset K3S_TOKEN
+#   4. New, empty cluster only: new kubeconfig on the Aurora (end of ~/code/lab/aurora-setup.sh);
+#      k3s-agent-uninstall.sh on each agent, then k3s_agent.yml; README steps 2-4.
+#   5. firewall.yml -l um890 goes last, so that its pod checks have pods to test.
+# Neither source brings back the data in the volumes, such as Postgres.
+# Rollout: done on um890 (2026-12-08, changed=0). Not tested yet: a config change with restart, and the install
+# on a new machine.
+- name: K3s server
+  hosts: k3s_server
+  any_errors_fatal: true
+  become: true
+  roles:
+    - k3s_server

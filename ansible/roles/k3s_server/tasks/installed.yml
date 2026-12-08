@@ -1,0 +1,88 @@
+# Only reads, unless config.yaml differs and k3s_server_restart is true.
+- name: Read the k3s binary and the service's environment file
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+    get_checksum: "{{ item == '/usr/local/bin/k3s' }}"
+  loop: [/usr/local/bin/k3s, /etc/systemd/system/k3s.service.env]
+  register: k3s_server_files
+
+- name: The binary is the pinned version, and the environment file is empty
+  ansible.builtin.assert:
+    that:
+      - k3s_server_files.results[0].stat.checksum | default('') == k3s_server_binary_sha256
+      - k3s_server_files.results[1].stat.size | default(0) == 0
+    fail_msg: >-
+      Nothing changed. Either /usr/local/bin/k3s is not {{ k3s_server_version }} (this role never upgrades k3s),
+      or k3s.service.env is not empty (it may hold the token: don't print it).
+    quiet: true
+
+# check_mode: never writes, not even in an apply.
+- name: Compare config.yaml
+  ansible.builtin.template: &k3s_server_config_file
+    src: config.yaml.j2
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0644"
+  check_mode: true
+  diff: true
+  register: k3s_server_config
+
+- name: Stop if config.yaml would change
+  ansible.builtin.assert:
+    that: not k3s_server_config_differs or k3s_server_restart | bool
+    fail_msg: >-
+      Nothing changed. config.yaml differs from Git (see above), and changing it restarts k3s.
+      If that is wanted, run again with -e k3s_server_restart=true.
+    quiet: true
+
+- name: Read the other nodes' addresses
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  become: false
+  loop: "{{ groups['k3s'] | difference([inventory_hostname]) }}"
+
+- name: Check what is running
+  ansible.builtin.include_tasks: verify.yml
+  when: not k3s_server_config_differs
+
+- name: Change config.yaml, put the old one back if that fails
+  when:
+    - k3s_server_config_differs
+    - k3s_server_restart | bool
+    - not ansible_check_mode
+  block:
+    - name: Write config.yaml
+      ansible.builtin.template:
+        <<: *k3s_server_config_file
+        backup: true
+      register: k3s_server_written
+
+    - name: Restart k3s
+      ansible.builtin.command: timeout 300 systemctl restart k3s   # noqa: command-instead-of-module
+      changed_when: true
+
+    - name: Check the restarted server
+      ansible.builtin.include_tasks: verify.yml
+  rescue:
+    - name: Put the old config.yaml back
+      ansible.builtin.copy:
+        src: "{{ k3s_server_written.backup_file }}"
+        dest: /etc/rancher/k3s/config.yaml
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when: k3s_server_written.backup_file is defined
+
+    - name: Restart k3s with the old config.yaml
+      ansible.builtin.command: timeout 300 systemctl restart k3s   # noqa: command-instead-of-module
+      changed_when: true
+      when: k3s_server_written.backup_file is defined
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_task.name }} failed. The old config.yaml is back."

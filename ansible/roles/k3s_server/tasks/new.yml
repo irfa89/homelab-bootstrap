@@ -1,0 +1,102 @@
+- name: The memory cgroup is on
+  ansible.builtin.command: grep -qw memory /sys/fs/cgroup/cgroup.controllers
+  changed_when: false
+  check_mode: false
+
+- name: The lab-container AppArmor profile is loaded (apparmor.yml)
+  ansible.builtin.command: grep -q '^lab-container ' /sys/kernel/security/apparmor/profiles
+  changed_when: false
+  check_mode: false
+
+- name: Is there restored state on the disk?
+  ansible.builtin.stat:
+    path: "{{ k3s_server_data }}/{{ item }}"
+    get_checksum: false
+  loop: [token, db/state.db]
+  register: k3s_server_state
+
+- name: Read the restored token
+  ansible.builtin.slurp:
+    src: "{{ k3s_server_data }}/token"
+  register: k3s_server_disk_token
+  no_log: true
+  when: k3s_server_state.results[0].stat.exists
+
+# Without this, k3s would make a new token.
+- name: There is a server token
+  ansible.builtin.assert:
+    that: k3s_server_password is match('^[A-Za-z0-9._-]{16,}$')
+    fail_msg: Nothing changed. No usable server token on the disk or in K3S_TOKEN. See the steps in k3s_server.yml.
+    quiet: true
+  when: not ansible_check_mode
+
+- name: What this will be
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'The old cluster, from the restored state.db.' if k3s_server_state.results[1].stat.exists
+         else 'A NEW, EMPTY cluster: there is no restored state.db.' }}
+
+- name: Install, take the service away again if that fails
+  block:
+    - name: K3s binary
+      ansible.builtin.get_url:
+        url: https://github.com/k3s-io/k3s/releases/download/{{ k3s_server_tag }}/k3s
+        dest: /usr/local/bin/k3s
+        checksum: sha256:{{ k3s_server_binary_sha256 }}
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install script
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_server_tag }}/install.sh
+        dest: /usr/local/sbin/k3s-install.sh
+        checksum: sha256:{{ k3s_server_installer_sha256 }}
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Config directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Config
+      ansible.builtin.template:
+        src: config.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    # SKIP_ENABLE: a reboot before the token is in place must not start k3s.
+    - name: Install the service
+      ansible.builtin.command:
+        cmd: /usr/local/sbin/k3s-install.sh server
+        creates: /etc/systemd/system/k3s.service
+      environment:
+        INSTALL_K3S_SKIP_DOWNLOAD: "true"
+        INSTALL_K3S_SKIP_ENABLE: "true"
+
+    - name: First start
+      ansible.builtin.include_tasks: first_start.yml
+      when: not ansible_check_mode
+  rescue:
+    # Not k3s-uninstall.sh: that deletes the restored state.
+    - name: Stop k3s
+      ansible.builtin.command: systemctl disable --now k3s   # noqa: command-instead-of-module
+      changed_when: true
+      failed_when: false
+
+    - name: Remove the service and the file with the token
+      ansible.builtin.file:
+        path: /etc/systemd/system/{{ item }}
+        state: absent
+      loop: [k3s.service, k3s.service.env]
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_task.name }} failed. The k3s service is removed again; {{ k3s_server_data }} is kept."
