@@ -49,6 +49,9 @@ check "every lab pod has a lab-* priority" "kubectl get pods -A -o custom-column
 # so only the quota can refuse it. Server-side dry run: nothing is created.
 check "quota rejects an oversized pod (negative)" "kubectl -n apps describe resourcequota quota" \
   bash -c "kubectl -n apps run quota-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"quota-probe\",\"image\":\"busybox:1.37\",\"resources\":{\"requests\":{\"memory\":\"1800Mi\"},\"limits\":{\"memory\":\"1800Mi\"}}}]}}' 2>&1 | grep -q 'exceeded quota'"
+# negative test: Pod Security must REJECT a privileged pod in an enforced namespace (dry run).
+check "Pod Security rejects a privileged pod (negative)" "kubectl get ns models --show-labels" \
+  bash -c "kubectl -n models run psa-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"psa-probe\",\"image\":\"busybox:1.37\",\"securityContext\":{\"privileged\":true}}]}}' 2>&1 | grep -q 'violates PodSecurity'"
 
 echo "Data"
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
