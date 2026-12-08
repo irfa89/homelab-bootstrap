@@ -90,11 +90,12 @@ secret models litellm-env \
 secret observability mlflow-env \
   --from-literal=MLFLOW_BACKEND_STORE_URI="postgresql://mlflow:$PG_MLFLOW_PASSWORD@$PG_IN_CLUSTER/mlflow"
 
-secret apps rag-starter-env \
-  --from-literal=DATABASE_URL="postgresql://app:$PG_APP_PASSWORD@$PG_IN_CLUSTER/app" \
-  --from-literal=LITELLM_BASE_URL="http://litellm.models.svc.cluster.local:4000/v1" \
-  --from-literal=LITELLM_API_KEY="$LITELLM_MASTER_KEY" \
-  --from-literal=MLFLOW_TRACKING_URI="http://mlflow.observability.svc.cluster.local:5000"
+# rag-starter is parked (2026-12-07): its in-cluster secret is no longer created.
+# secret apps rag-starter-env \
+#   --from-literal=DATABASE_URL="postgresql://app:$PG_APP_PASSWORD@$PG_IN_CLUSTER/app" \
+#   --from-literal=LITELLM_BASE_URL="http://litellm.models.svc.cluster.local:4000/v1" \
+#   --from-literal=LITELLM_API_KEY="$LITELLM_MASTER_KEY" \
+#   --from-literal=MLFLOW_TRACKING_URI="http://mlflow.observability.svc.cluster.local:5000"
 
 # Local .env for running rag-starter on the Aurora against the UM890.
 # Postgres is ClusterIP only: first run  kubectl -n data port-forward svc/pg-rw 5432:5432

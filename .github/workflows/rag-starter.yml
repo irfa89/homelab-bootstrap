@@ -3,12 +3,14 @@
 # 3. write that tag into gitops/manifests/rag-starter/kustomization.yaml -> Argo CD deploys it.
 name: rag-starter
 
+# PARKED 2026-12-07: push trigger off (its manifests moved to gitops/optional/).
+# To re-enable, restore the push trigger below together with the manifests.
 on:
-  push:
-    branches: [main]
-    paths:
-      - apps/rag-starter/**
-      - .github/workflows/rag-starter.yml
+  # push:
+  #   branches: [main]
+  #   paths:
+  #     - apps/rag-starter/**
+  #     - .github/workflows/rag-starter.yml
   workflow_dispatch:
 
 permissions:

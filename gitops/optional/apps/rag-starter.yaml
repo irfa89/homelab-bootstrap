@@ -1,4 +1,7 @@
-# Your first app. Shows Degraded (ImagePullBackOff) until GitHub Actions builds its first image.
+# PARKED 2026-12-07 (demo app; code kept in apps/rag-starter/ as the seed of the vault assistant).
+# To bring it back: git mv this file to gitops/apps/ and gitops/optional/manifests/rag-starter
+# to gitops/manifests/, re-enable the secret in scripts/make-secrets.sh and the push trigger in
+# .github/workflows/rag-starter.yml, add the rag-starter check back to check-lab.sh, push.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

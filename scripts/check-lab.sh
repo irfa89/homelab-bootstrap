@@ -77,9 +77,5 @@ check "MLflow" "kubectl -n observability logs deploy/mlflow (first start takes 1
 check "Uptime Kuma (needs pi4 joined)" "kubectl -n observability get pods -o wide" \
   curl -fsS -m 5 -o /dev/null "http://$HOST:3001"
 
-echo "Apps"
-check "rag-starter" "needs its first GitHub Actions build (README step 7)" \
-  curl -fsS -m 5 "http://$HOST:8081/health"
-
 echo
 echo "$pass OK, $fail FAIL"

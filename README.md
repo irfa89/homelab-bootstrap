@@ -16,7 +16,7 @@ on the Aurora (and in your password manager).
 | LiteLLM | http://um890:4000/v1 | One address for all models: `local-chat`, `cloud-chat`, `embed` |
 | MLflow | http://um890:5000 | Traces of every AI call, experiments |
 | Uptime Kuma | http://um890:3001 | Alerts when something is down (runs on the Pi) |
-| rag-starter | http://um890:8081/docs | Your first app (FastAPI + LangGraph + pgvector) |
+| ~~rag-starter~~ | parked 2026-12-07 | Demo app; code in `apps/rag-starter/`, manifests in `gitops/optional/` |
 
 Chat models run on the GPUs (Aurora `192.168.68.204`, laptop `100.83.96.0`); embeddings run on
 the UM890 CPU; Gemini is the fallback when both GPUs are off.
@@ -26,8 +26,8 @@ gitops/bootstrap/   Argo CD itself + the root "app of apps" (applied once by han
 gitops/apps/        one file per service; Argo CD deploys whatever is in here
 gitops/manifests/   the Kubernetes files for each service
 scripts/            make-secrets.sh (passwords -> cluster), check-lab.sh (is it all working?)
-apps/rag-starter/   the starter app (code, tests, Dockerfile)
-.github/workflows/  builds rag-starter and ships it on every push
+apps/rag-starter/   the starter app (code, tests, Dockerfile) — parked; runs locally only
+.github/workflows/  rag-starter build (manual only while parked)
 ```
 
 ## Setup (all commands on the Aurora)
@@ -95,7 +95,7 @@ The first sync takes 5-10 minutes. Red errors at the start are normal (for examp
 ./scripts/check-lab.sh
 ```
 
-**7. Ship your first app**
+**7. Ship your first app** (rag-starter is parked since 2026-12-07 — local runs below still work)
 
 ```bash
 cd apps/rag-starter
