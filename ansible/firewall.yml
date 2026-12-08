@@ -1,0 +1,13 @@
+# UFW on the k3s nodes: incoming traffic is denied unless roles/firewall/defaults/main.yml allows it.
+#   Preview: ansible-playbook firewall.yml -K --check --diff
+#   Apply:   ansible-playbook firewall.yml -K --diff
+# If the checks fail, or Ansible loses the node, UFW turns itself off again within 10 minutes.
+# By hand, at the node's own keyboard: sudo ufw disable
+# Rollout: inspiron done (2026-12-08). Next pi4, then um890: add each one once the previous one is verified.
+- name: Firewall
+  hosts: inspiron
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - firewall

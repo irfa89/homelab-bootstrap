@@ -1,0 +1,41 @@
+# Addresses come from facts and the inventory, so no node IP is written here.
+firewall_peers: "{{ groups['k3s'] | difference([inventory_hostname]) }}"
+firewall_lan_ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+firewall_lan_cidr: "{{ ansible_facts['default_ipv4']['network'] }}/{{ ansible_facts['default_ipv4']['prefix'] }}"
+firewall_peer_ips: >-
+  {{ firewall_peers | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}
+firewall_pod_cidr: 10.42.0.0/16          # k3s default
+
+# Must be longer than adding the rules plus every check at its time limit: about 5 minutes at worst.
+# The pod checks use pods that already run, so there is no scheduling or image pull to wait for.
+# If it still fires too early, cancelling it fails and the play reports that UFW is off.
+firewall_rollback_after: 10min
+
+# New connections between pods, through FORWARD. Together they cross every node, and "to" is a node
+# that the pod is pinned to. "from" needs a k3s svclb pod (its image has nc), so it can't be pi4.
+firewall_pod_checks:
+  - {from: inspiron, to: um890, namespace: data, label: cnpg.io/cluster=pg, port: 5432}
+  - {from: inspiron, to: pi4, namespace: observability, label: app=uptime-kuma, port: 3001}
+  - {from: um890, to: pi4, namespace: observability, label: app=uptime-kuma, port: 3001}
+
+# NOT filtered here: LoadBalancer and NodePort services (Traefik, LiteLLM, MLflow, Kuma, Argo CD).
+# kube-proxy forwards those to pods, so they never reach the INPUT chain that these rules control.
+# Close one by changing its Service in gitops/.
+#
+# The service CIDR (10.43.0.0/16) is left out on purpose, although the k3s docs allow it: service IPs
+# are only destinations. kube-proxy replaces them with the real address before INPUT, and replies
+# are accepted as established connections.
+firewall_rules_common:
+  - {comment: ssh from the LAN, from_ip: "{{ firewall_lan_cidr }}", port: "22", proto: tcp}
+  - {comment: everything from the tailnet, interface: tailscale0}
+  - {comment: tailscale direct connections, port: "41641", proto: udp}
+  - {comment: pods on this node, interface: cni0, from_ip: "{{ firewall_pod_cidr }}"}
+  - {comment: pods on other nodes, interface: flannel.1, from_ip: "{{ firewall_pod_cidr }}"}
+
+# Only the other nodes: anyone who can send VXLAN packets is inside the pod network.
+firewall_rules_peer:
+  - {comment: flannel vxlan, port: "8472", proto: udp}
+  - {comment: kubelet, port: "10250", proto: tcp}
+
+# Kubernetes API, on the server only: the agents and the control node.
+firewall_api_clients: "{{ firewall_peer_ips + (groups['dev'] | map('extract', hostvars, 'ansible_host') | list) }}"

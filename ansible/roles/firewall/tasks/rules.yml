@@ -1,0 +1,53 @@
+- name: Common rules
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ item.interface | default(omit) }}"
+    from_ip: "{{ item.from_ip | default(omit) }}"
+    to_port: "{{ item.port | default(omit) }}"
+    proto: "{{ item.proto | default(omit) }}"
+    comment: "{{ item.comment }}"
+  loop: "{{ firewall_rules_common }}"
+  loop_control:
+    label: "{{ item.comment }}"
+
+- name: Rules for the other nodes
+  community.general.ufw:
+    rule: allow
+    direction: in
+    from_ip: "{{ item.0 }}"
+    to_port: "{{ item.1.port }}"
+    proto: "{{ item.1.proto }}"
+    comment: "{{ item.1.comment }}"
+  loop: "{{ firewall_peer_ips | product(firewall_rules_peer) | list }}"
+  loop_control:
+    label: "{{ item.1.comment }} from {{ item.0 }}"
+
+- name: Kubernetes API (server only)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    from_ip: "{{ item }}"
+    to_port: "6443"
+    proto: tcp
+    comment: kubernetes api
+  loop: "{{ firewall_api_clients }}"
+  when: inventory_hostname in groups['k3s_server']
+
+- name: Outgoing is allowed
+  community.general.ufw:
+    default: allow
+    direction: outgoing
+
+# Forwarded pod traffic still works: UFW passes it on, and flannel's FLANNEL-FWD chain accepts the pod
+# CIDR. Don't use "reject": UFW would then reject it before flannel's chain is reached.
+- name: Routed is denied
+  community.general.ufw:
+    default: deny
+    direction: routed
+
+- name: Incoming is denied, UFW is on
+  community.general.ufw:
+    default: deny
+    direction: incoming
+    state: enabled

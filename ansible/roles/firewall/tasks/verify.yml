@@ -1,0 +1,40 @@
+# ControlMaster=no + ControlPath=none: a real new login, not Ansible's open connection.
+- name: A new SSH login works over the tailnet and over the LAN
+  ansible.builtin.command: >-
+    timeout 20 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10
+    -o HostKeyAlias={{ inventory_hostname }} {{ ansible_user }}@{{ item }} hostname
+  delegate_to: localhost
+  become: false
+  loop:
+    - "{{ inventory_hostname }}"
+    - "{{ firewall_lan_ip }}"
+  register: firewall_login
+  changed_when: false
+  failed_when: firewall_login.rc != 0 or firewall_login.stdout != inventory_hostname
+
+- name: Pod network still works
+  ansible.builtin.import_tasks: pod_network.yml
+
+- name: The other nodes reach the kubelet
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ firewall_lan_ip }}/10250'
+  delegate_to: "{{ item }}"
+  become: false
+  loop: "{{ firewall_peers }}"
+  changed_when: false
+  when: "'cni0' in ansible_facts"
+
+# Negative test: the control node is not a k3s node, so the kubelet must be closed to it.
+- name: The LAN does not reach the kubelet
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ firewall_lan_ip }}/10250'
+  delegate_to: localhost
+  become: false
+  register: firewall_closed
+  changed_when: false
+  failed_when: firewall_closed.rc == 0
+
+- name: The Kubernetes API answers the control node
+  ansible.builtin.command: timeout 10 kubectl get --raw /readyz
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  when: inventory_hostname in groups['k3s_server'] and 'cni0' in ansible_facts

@@ -1,0 +1,35 @@
+# The reply comes back as a new VXLAN flow, so this also tests the 8472/udp rule.
+- name: Ping the other nodes over the pod network
+  ansible.builtin.command: ping -c 3 -W 2 {{ hostvars[item]['ansible_facts']['cni0']['ipv4']['address'] }}
+  become: false
+  loop: "{{ firewall_peers }}"
+  register: firewall_ping
+  changed_when: false
+  check_mode: false
+  failed_when: firewall_ping.rc != 0 and not ansible_check_mode
+  when:
+    - "'cni0' in ansible_facts"
+    - "'cni0' in hostvars[item]['ansible_facts']"
+
+# The ping goes from node to node and never passes FORWARD; this does. Same test as scripts/check-lab.sh.
+- name: Pods connect to pods on other nodes
+  ansible.builtin.shell: |
+    set -euo pipefail
+    probe=$(timeout 10 kubectl -n kube-system get pods -o name \
+      --field-selector spec.nodeName={{ item.from }},status.phase=Running | grep -m1 /svclb-)
+    ip=$(timeout 10 kubectl -n {{ item.namespace }} get pods -l {{ item.label }} \
+      --field-selector spec.nodeName={{ item.to }},status.phase=Running -o jsonpath='{.items[0].status.podIP}')
+    test -n "$ip"
+    timeout 20 kubectl -n kube-system exec "$probe" -- nc -z -w 3 "$ip" {{ item.port }}
+  args:
+    executable: /bin/bash
+  delegate_to: localhost
+  become: false
+  loop: "{{ firewall_pod_checks }}"
+  loop_control:
+    label: "{{ item.from }} -> {{ item.to }}:{{ item.port }}"
+  register: firewall_pods
+  changed_when: false
+  check_mode: false
+  failed_when: firewall_pods.rc != 0 and not ansible_check_mode
+  when: "'cni0' in ansible_facts"
