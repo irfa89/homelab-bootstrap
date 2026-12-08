@@ -16,6 +16,8 @@ spec:
       labels: {app: uptime-kuma}
     spec:
       priorityClassName: lab-platform
+      securityContext:
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
       nodeSelector:
         lab/tier: arm
       tolerations:

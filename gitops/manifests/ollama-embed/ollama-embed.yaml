@@ -28,6 +28,8 @@ spec:
       labels: {app: ollama-embed}
     spec:
       priorityClassName: lab-platform
+      securityContext:
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
       nodeSelector:
         lab/tier: main
       containers:
