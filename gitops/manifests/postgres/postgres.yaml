@@ -8,6 +8,8 @@ metadata:
 spec:
   instances: 1
   priorityClassName: lab-critical
+  # Planned restarts: wait at most 30 s for clients to disconnect (default 180 s), then fast shutdown.
+  smartShutdownTimeout: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
   # Ubuntu 26.04 AppArmor blocks Postgres signalling its own processes -> run unconfined.
   podSecurityContext:
