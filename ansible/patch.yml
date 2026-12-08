@@ -1,0 +1,196 @@
+# patch.yml — monthly patching for the k3s nodes (doc 17, Phase 1 #2).
+# The sequence done by hand on Dec 6–7, with the checks that were done by eye:
+#   0. pre-flight: every node Ready, else stop
+#   1. agents one at a time (inspiron, pi4): drain -> apt dist-upgrade -> [Pi: trial-boot
+#      cmdline check] -> reboot if required -> node Ready -> memory cgroup -> uncordon
+#   2. server last (um890, no drain possible): apt -> reboot if required -> API + node Ready
+#      -> Postgres Ready   (control plane + Postgres down ~3–5 min)
+#   3. acceptance: scripts/check-lab.sh must end in "0 FAIL" (retried: MLflow starts slowly)
+#
+# Preview (changes nothing; apt shows what it would upgrade):
+#   ansible-playbook patch.yml -K --check
+# Run:
+#   ansible-playbook patch.yml -K
+# One node only:            -l inspiron,localhost   (localhost = pre-flight + acceptance on the Aurora)
+# Reboot even if not needed: -e force_reboot=true
+#
+# kubectl runs on the Aurora (delegate_to: localhost) with your normal kubeconfig.
+
+- name: 0 · Pre-flight — every node Ready
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Nodes that are not Ready
+      ansible.builtin.shell: kubectl get nodes --no-headers | awk '$2 !~ /^Ready/ {print $1}'
+      register: not_ready
+      changed_when: false
+      check_mode: false
+
+    - name: Stop if any node is not Ready
+      ansible.builtin.assert:
+        that: not_ready.stdout | length == 0
+        fail_msg: "Not Ready: {{ not_ready.stdout_lines | join(', ') }} — fix that before patching."
+        success_msg: All nodes Ready.
+
+- name: 1 · Agents, one at a time
+  hosts: k3s_agents
+  serial: 1
+  any_errors_fatal: true          # a failure stops everything; that node stays cordoned
+  become: true
+  vars:
+    force_reboot: false
+  tasks:
+    - name: Kernel before
+      ansible.builtin.command: uname -r
+      register: kernel_before
+      changed_when: false
+      check_mode: false
+
+    - name: Drain {{ inventory_hostname }}
+      ansible.builtin.command: >
+        kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=300s
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: apt dist-upgrade + autoremove
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      register: apt_result
+
+    # Ubuntu raspi images boot updated boot files from /boot/firmware/new/ first ("next reboot
+    # will boot twice"). If that cmdline.txt lost the memory cgroup flags, k3s would break.
+    - name: Pi trial boot pending?
+      ansible.builtin.stat:
+        path: /boot/firmware/new/cmdline.txt
+      register: trial_cmdline
+
+    - name: Trial-boot cmdline keeps the memory cgroup flags
+      ansible.builtin.command: grep -q "cgroup_enable=memory" /boot/firmware/new/cmdline.txt
+      changed_when: false
+      check_mode: false
+      when: trial_cmdline.stat.exists
+
+    - name: Reboot required?
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 900          # the Pi's trial boot boots twice (~100 s)
+        post_reboot_delay: 15
+      when: reboot_required.stat.exists or force_reboot | bool
+
+    - name: Node Ready again
+      ansible.builtin.command: kubectl wait node/{{ inventory_hostname }} --for=condition=Ready --timeout=300s
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+
+    - name: Memory cgroup is available (k3s needs it)
+      ansible.builtin.command: grep -qw memory /sys/fs/cgroup/cgroup.controllers
+      changed_when: false
+      check_mode: false
+
+    - name: Uncordon {{ inventory_hostname }}
+      ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Kernel after
+      ansible.builtin.command: uname -r
+      register: kernel_after
+      changed_when: false
+      check_mode: false
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: kernel {{ kernel_before.stdout }} -> {{ kernel_after.stdout }}; apt changed={{ apt_result.changed }}; rebooted={{ reboot_required.stat.exists or force_reboot | bool }}"
+
+- name: 2 · Server last (um890) — control plane and Postgres go down
+  hosts: k3s_server
+  any_errors_fatal: true
+  become: true
+  vars:
+    force_reboot: false
+  tasks:
+    - name: Kernel before
+      ansible.builtin.command: uname -r
+      register: kernel_before
+      changed_when: false
+      check_mode: false
+
+    - name: apt dist-upgrade + autoremove
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      register: apt_result
+
+    - name: Reboot required?
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+        post_reboot_delay: 30
+      when: reboot_required.stat.exists or force_reboot | bool
+
+    - name: Kubernetes API answers
+      ansible.builtin.command: kubectl get --raw /readyz
+      delegate_to: localhost
+      become: false
+      register: readyz
+      retries: 30
+      delay: 10
+      until: readyz.rc == 0
+      changed_when: false
+      check_mode: false
+
+    - name: All nodes Ready
+      ansible.builtin.command: kubectl wait node --all --for=condition=Ready --timeout=300s
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+
+    - name: Postgres Ready
+      ansible.builtin.command: kubectl -n data wait pod/pg-1 --for=condition=Ready --timeout=300s
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+
+    - name: Kernel after
+      ansible.builtin.command: uname -r
+      register: kernel_after
+      changed_when: false
+      check_mode: false
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: kernel {{ kernel_before.stdout }} -> {{ kernel_after.stdout }}; apt changed={{ apt_result.changed }}; rebooted={{ reboot_required.stat.exists or force_reboot | bool }}"
+
+- name: 3 · Acceptance — check-lab.sh is green
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: check-lab.sh (retried — MLflow restarts once while Postgres starts)
+      ansible.builtin.command: "{{ playbook_dir }}/../scripts/check-lab.sh"
+      register: checklab
+      retries: 4
+      delay: 60
+      until: "' 0 FAIL' in checklab.stdout"
+      changed_when: false
+      check_mode: false
+
+    - name: Result
+      ansible.builtin.debug:
+        msg: "{{ checklab.stdout_lines | last }}"
