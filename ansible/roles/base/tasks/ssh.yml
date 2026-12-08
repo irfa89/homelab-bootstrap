@@ -1,0 +1,65 @@
+# Order matters: keys first, then sshd, then prove that a new login works.
+- name: The pinned keys include this control node's key (else we lock ourselves out)
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', '~/.ssh/id_ed25519.pub').split()[1] in lookup('ansible.builtin.file', 'authorized_keys')
+    fail_msg: roles/base/files/authorized_keys does not contain ~/.ssh/id_ed25519.pub — nothing changed in SSH.
+    quiet: true
+
+- name: The .ssh directory is private
+  become: false
+  ansible.builtin.file:
+    path: /home/{{ base_admin_user }}/.ssh
+    state: directory
+    mode: "0700"
+
+# Whole file, so a key that is not in the repo is removed.
+- name: Only the pinned keys are authorized
+  become: false
+  ansible.builtin.copy:
+    src: authorized_keys
+    dest: /home/{{ base_admin_user }}/.ssh/authorized_keys
+    mode: "0600"
+    backup: true
+
+# sshd keeps the first value it reads, so 10-lab.conf wins over 50-cloud-init.conf.
+- name: Keys only, no root login
+  ansible.builtin.copy:
+    src: 10-lab.conf
+    dest: /etc/ssh/sshd_config.d/10-lab.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
+
+- name: Reload sshd now if its config changed
+  ansible.builtin.meta: flush_handlers
+
+- name: Read the effective sshd settings
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: base_sshd
+  changed_when: false
+  check_mode: false
+
+- name: The effective settings are keys-only, no root login
+  ansible.builtin.assert:
+    that:
+      - "'passwordauthentication no' in base_sshd.stdout_lines"
+      - "'kbdinteractiveauthentication no' in base_sshd.stdout_lines"
+      - "'permitrootlogin no' in base_sshd.stdout_lines"
+      - "'pubkeyauthentication yes' in base_sshd.stdout_lines"
+    quiet: true
+  when: not ansible_check_mode   # a preview has not written the file yet
+
+# ControlMaster=no + ControlPath=none: a real new login, not Ansible's open connection.
+# Use inventory_hostname here: with delegate_to, ansible_host/ansible_connection can be localhost's.
+- name: A new SSH login works
+  ansible.builtin.command: >-
+    ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10
+    {{ base_admin_user }}@{{ inventory_hostname }} hostname
+  delegate_to: localhost
+  become: false
+  register: base_login
+  changed_when: false
+  failed_when: base_login.rc != 0 or base_login.stdout != inventory_hostname
+  when: not ansible_check_mode

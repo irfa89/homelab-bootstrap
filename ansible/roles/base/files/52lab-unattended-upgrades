@@ -1,0 +1,2 @@
+// Managed by Ansible (role base). Reboots go through patch.yml, which drains the node first.
+Unattended-Upgrade::Automatic-Reboot "false";

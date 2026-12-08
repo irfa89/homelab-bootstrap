@@ -1,0 +1,19 @@
+base_admin_user: "{{ ansible_user }}"
+
+# Same list as ~/code/lab/pi4-setup.sh, minus ssh-import-id (keys are pinned in files/authorized_keys).
+base_packages:
+  - btop
+  - ca-certificates
+  - curl
+  - ethtool
+  - git
+  - htop
+  - jq
+  - net-tools
+  - openssh-server
+  - smartmontools
+  - tmux
+  - unattended-upgrades
+  - usbutils
+  - vim
+  - wget

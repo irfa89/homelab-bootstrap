@@ -1,0 +1,21 @@
+# Which origins are upgraded (release + security) stays as Ubuntu ships it in 50unattended-upgrades.
+- name: Daily unattended upgrades, never an automatic reboot
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: /etc/apt/apt.conf.d/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - 20auto-upgrades
+    - 52lab-unattended-upgrades
+
+- name: Upgrade service and timers are on
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - unattended-upgrades.service
+    - apt-daily.timer
+    - apt-daily-upgrade.timer

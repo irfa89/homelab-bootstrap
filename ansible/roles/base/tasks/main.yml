@@ -1,0 +1,8 @@
+- name: Packages
+  ansible.builtin.import_tasks: packages.yml
+
+- name: Unattended upgrades
+  ansible.builtin.import_tasks: unattended_upgrades.yml
+
+- name: SSH
+  ansible.builtin.import_tasks: ssh.yml
