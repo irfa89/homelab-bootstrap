@@ -1,0 +1,55 @@
+- name: Is k3s installed already?
+  ansible.builtin.stat:
+    path: /etc/systemd/system/k3s-agent.service
+    get_checksum: false
+  register: k3s_agent_unit
+
+- name: Read the other nodes' addresses
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  become: false
+  loop: "{{ k3s_agent_peers }}"
+
+# Only reads, so it also runs in a preview.
+- name: Check the node (k3s is installed already)
+  ansible.builtin.include_tasks: verify.yml
+  when: not k3s_agent_joining
+
+- name: Before the join
+  ansible.builtin.include_tasks: precheck.yml
+  when: k3s_agent_joining
+
+- name: Join the cluster, uninstall k3s if that fails
+  when: k3s_agent_joining
+  block:
+    - name: Join
+      ansible.builtin.include_tasks: join.yml
+
+    - name: Check the new node
+      ansible.builtin.include_tasks: verify.yml
+      when: not ansible_check_mode
+  rescue:
+    # Not there if the join failed before the install script ran.
+    - name: Uninstall k3s
+      ansible.builtin.command:
+        cmd: /usr/local/bin/k3s-agent-uninstall.sh
+        removes: /usr/local/bin/k3s-agent-uninstall.sh
+
+    - name: Remove the config, which holds the token
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: absent
+
+    # precheck.yml made sure that there was no node with this name before the join.
+    - name: Remove the node from the cluster
+      ansible.builtin.command: timeout 60 kubectl delete node {{ inventory_hostname }} --ignore-not-found
+      delegate_to: localhost
+      become: false
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_task.name }} failed, so k3s is uninstalled again on {{ inventory_hostname }}."

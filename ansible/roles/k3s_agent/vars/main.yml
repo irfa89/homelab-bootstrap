@@ -1,0 +1,29 @@
+# Worked out from facts and from what the tasks read. Not meant to be overridden.
+k3s_agent_joining: "{{ not k3s_agent_unit.stat.exists }}"
+k3s_agent_server: "{{ groups['k3s_server'][0] }}"
+k3s_agent_server_ip: "{{ hostvars[k3s_agent_server]['ansible_facts']['default_ipv4']['address'] }}"
+k3s_agent_peers: "{{ groups['k3s'] | difference([inventory_hostname]) }}"
+k3s_agent_binary: "{{ k3s_agent_binaries[ansible_facts['architecture']] }}"
+k3s_agent_tag: "{{ k3s_agent_version | urlencode }}"
+
+# Everything in config.yaml except the token. join.yml leaves out empty lists.
+k3s_agent_config:
+  server: https://{{ k3s_agent_server_ip }}:6443
+  node-ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+  node-label: "{{ k3s_agent_labels }}"
+  node-taint: "{{ k3s_agent_taints }}"
+
+# The arguments that k3s reports in the k3s.io/node-args annotation. k3s hides the token there.
+k3s_agent_want_args: >-
+  {{ ['agent', '--server', k3s_agent_config.server, '--token', '********', '--node-ip', k3s_agent_config['node-ip']]
+     + (['--node-label'] | product(k3s_agent_labels) | flatten)
+     + (['--node-taint'] | product(k3s_agent_taints) | flatten) }}
+k3s_agent_node: "{{ k3s_agent_node_json.stdout | from_json }}"
+k3s_agent_have_args: "{{ k3s_agent_node.metadata.annotations['k3s.io/node-args'] | from_json }}"
+k3s_agent_have_labels: >-
+  {{ k3s_agent_node.metadata.labels.keys() | zip(k3s_agent_node.metadata.labels.values()) | map('join', '=') | list }}
+k3s_agent_have_taints: >-
+  {{ k3s_agent_node.spec.taints | default([]) | map(attribute='key')
+     | zip(k3s_agent_node.spec.taints | default([]) | map(attribute='value', default=''))
+     | map('join', '=')
+     | zip(k3s_agent_node.spec.taints | default([]) | map(attribute='effect')) | map('join', ':') | list }}

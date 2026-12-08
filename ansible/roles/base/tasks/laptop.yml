@@ -1,0 +1,20 @@
+# inspiron is a node that runs with its lid closed.
+- name: Closing the lid does nothing
+  ansible.builtin.copy:
+    src: 10-lab-lid.conf
+    dest: /etc/systemd/logind.conf.d/
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+  notify: Reload logind
+
+- name: Nothing else can put it to sleep either
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: true
+  loop:
+    - sleep.target
+    - suspend.target
+    - hibernate.target
+    - hybrid-sleep.target

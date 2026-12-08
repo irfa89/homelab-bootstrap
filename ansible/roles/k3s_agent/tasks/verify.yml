@@ -1,0 +1,61 @@
+# Only reads. Used for a node that was there already and for one that just joined.
+- name: The node is Ready
+  ansible.builtin.command: >-
+    kubectl wait node/{{ inventory_hostname }} --for=condition=Ready --timeout={{ 300 if k3s_agent_joining else 15 }}s
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  check_mode: false
+
+- name: Read the node
+  ansible.builtin.command: timeout 10 kubectl get node {{ inventory_hostname }} -o json
+  delegate_to: localhost
+  become: false
+  register: k3s_agent_node_json
+  changed_when: false
+  check_mode: false
+
+- name: Version, settings, labels and taints are as in Git
+  ansible.builtin.assert:
+    that:
+      - k3s_agent_node.status.nodeInfo.kubeletVersion == k3s_agent_version
+      - k3s_agent_have_args | sort == k3s_agent_want_args | sort
+      - k3s_agent_labels | difference(k3s_agent_have_labels) | length == 0
+      - k3s_agent_taints | difference(k3s_agent_have_taints) | length == 0
+    fail_msg: >-
+      {{ inventory_hostname }} differs from Git. Version: {{ k3s_agent_node.status.nodeInfo.kubeletVersion }}, want
+      {{ k3s_agent_version }}. Settings: {{ k3s_agent_have_args }}, want {{ k3s_agent_want_args }}.
+      Labels: {{ k3s_agent_have_labels }}. Taints: {{ k3s_agent_have_taints }}.
+    quiet: true
+
+# A new node still has to pull the images of its first pods.
+- name: Every pod on the node is ready
+  ansible.builtin.command: >-
+    timeout 10 kubectl get pods -A -o json
+    --field-selector spec.nodeName={{ inventory_hostname }},status.phase!=Succeeded,status.phase!=Failed
+  delegate_to: localhost
+  become: false
+  register: k3s_agent_pods
+  retries: "{{ 60 if k3s_agent_joining else 3 }}"
+  delay: 5
+  until:
+    - k3s_agent_pods.rc == 0
+    - (k3s_agent_pods.stdout | from_json)['items'] | length > 0
+    - >-
+      (k3s_agent_pods.stdout | from_json)['items'] | map(attribute='status.conditions', default=[]) | flatten
+      | selectattr('type', 'equalto', 'Ready') | selectattr('status', 'equalto', 'True') | length
+      == (k3s_agent_pods.stdout | from_json)['items'] | length
+  changed_when: false
+  check_mode: false
+
+# A new node has no cni0 until its first pod runs, and without it the next checks would be skipped.
+- name: Read this node's network again
+  ansible.builtin.setup:
+    gather_subset: [network]
+  become: false
+  when: k3s_agent_joining
+
+- name: Pod network works (a preview only reports it)
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: pod_network.yml

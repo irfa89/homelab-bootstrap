@@ -1,0 +1,17 @@
+# k3s agents. A machine that already has k3s is only checked; a new one joins the cluster.
+#   Preview: ansible-playbook k3s_agent.yml -K --check --diff
+#   Apply:   ansible-playbook k3s_agent.yml -K --diff
+# If a join fails, k3s is uninstalled again. That never happens on a machine that had k3s before the run.
+#
+# Rebuilt machine, same name and same LAN IP:
+#   1. kubectl delete node <name>      (also deletes its node password, else k3s refuses the join)
+#   2. base.yml, tailscale.yml (see the steps there), apparmor.yml, k3s_agent.yml, firewall.yml,
+#      each with -l <name>. The firewall goes last, so that its pod checks have pods to test.
+# Rollout: done on inspiron and pi4 (2026-12-08). The join is not tested yet.
+- name: K3s agents
+  hosts: inspiron:pi4
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - k3s_agent

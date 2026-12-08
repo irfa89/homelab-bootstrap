@@ -6,3 +6,7 @@
 
 - name: SSH
   ansible.builtin.import_tasks: ssh.yml
+
+- name: Laptop
+  ansible.builtin.import_tasks: laptop.yml
+  when: ansible_facts['form_factor'] in ['Laptop', 'Notebook', 'Portable', 'Convertible']

@@ -1,0 +1,48 @@
+# New machine only. Everything here just reads, so a preview runs it too.
+- name: The memory cgroup is on (cmdline.txt on a Pi)
+  ansible.builtin.command: grep -qw memory /sys/fs/cgroup/cgroup.controllers
+  changed_when: false
+  check_mode: false
+
+- name: The lab-container AppArmor profile is loaded (apparmor.yml)
+  ansible.builtin.command: grep -q '^lab-container ' /sys/kernel/security/apparmor/profiles
+  changed_when: false
+  check_mode: false
+
+# The other nodes' firewalls open 10250 to the known node IPs only, so this fails if the IP is wrong.
+- name: The other nodes let this IP in
+  ansible.builtin.command: >-
+    timeout 5 bash -c '</dev/tcp/{{ hostvars[item]['ansible_facts']['default_ipv4']['address'] }}/10250'
+  become: false
+  loop: "{{ k3s_agent_peers }}"
+  changed_when: false
+  check_mode: false
+
+- name: The Kubernetes API is reachable
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ k3s_agent_server_ip }}/6443'
+  become: false
+  changed_when: false
+  check_mode: false
+
+- name: Read the nodes in the cluster
+  ansible.builtin.command: timeout 10 kubectl get nodes -o json
+  delegate_to: localhost
+  become: false
+  register: k3s_agent_nodes
+  changed_when: false
+  check_mode: false
+
+- name: The name is free and the server has the same version
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname not in k3s_agent_names
+      - k3s_agent_versions[k3s_agent_server] == k3s_agent_version
+    fail_msg: >-
+      Nothing changed. Nodes in the cluster: {{ k3s_agent_versions }}. {{ inventory_hostname }} must not be there
+      (rebuilt machine: kubectl delete node {{ inventory_hostname }}), and {{ k3s_agent_server }} must run
+      {{ k3s_agent_version }}.
+    quiet: true
+  vars:
+    k3s_agent_items: "{{ (k3s_agent_nodes.stdout | from_json)['items'] }}"
+    k3s_agent_names: "{{ k3s_agent_items | map(attribute='metadata.name') | list }}"
+    k3s_agent_versions: "{{ dict(k3s_agent_names | zip(k3s_agent_items | map(attribute='status.nodeInfo.kubeletVersion'))) }}"

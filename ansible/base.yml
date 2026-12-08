@@ -1,4 +1,5 @@
 # Base setup of a lab machine: packages, unattended-upgrades, pinned SSH keys, SSH keys-only.
+# Laptops also stay awake with the lid closed.
 #   Preview: ansible-playbook base.yml -K --check --diff
 #   Apply:   ansible-playbook base.yml -K --diff
 # Rollout: inspiron, pi4 and um890 done (2026-12-08).

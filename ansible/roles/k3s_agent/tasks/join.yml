@@ -1,0 +1,83 @@
+- name: K3s binary
+  ansible.builtin.get_url:
+    url: https://github.com/k3s-io/k3s/releases/download/{{ k3s_agent_tag }}/{{ k3s_agent_binary.file }}
+    dest: /usr/local/bin/k3s
+    checksum: sha256:{{ k3s_agent_binary.sha256 }}
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install script
+  ansible.builtin.get_url:
+    url: https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_agent_tag }}/install.sh
+    dest: /usr/local/sbin/k3s-install.sh
+    checksum: sha256:{{ k3s_agent_installer_sha256 }}
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Config directory
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The token goes from the server to the new node's config, through Ansible's memory only.
+- name: Read the join token on the server
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/node-token
+  delegate_to: "{{ k3s_agent_server }}"
+  register: k3s_agent_token
+  no_log: true
+  when: not ansible_check_mode
+
+- name: Config
+  ansible.builtin.copy:
+    content: >-
+      {{ k3s_agent_config | dict2items | selectattr('value') | items2dict
+         | combine({'token': k3s_agent_token.content | b64decode | trim}) | to_nice_yaml }}
+    dest: /etc/rancher/k3s/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  when: not ansible_check_mode
+
+# Writes the service, the kubectl/crictl/ctr links and the uninstall script.
+- name: Install the service
+  ansible.builtin.command:
+    cmd: /usr/local/sbin/k3s-install.sh agent
+    creates: /etc/systemd/system/k3s-agent.service
+  environment:
+    INSTALL_K3S_SKIP_DOWNLOAD: "true"
+    INSTALL_K3S_SKIP_START: "true"
+
+# no_block: the service has no start timeout, so a refused join would hang here forever.
+- name: Start k3s
+  ansible.builtin.systemd_service:
+    name: k3s-agent
+    state: started
+    no_block: true
+  when: not ansible_check_mode
+
+- name: The node is in the cluster
+  ansible.builtin.command: timeout 10 kubectl get node {{ inventory_hostname }}
+  delegate_to: localhost
+  become: false
+  register: k3s_agent_registered
+  retries: 36
+  delay: 5
+  until: k3s_agent_registered.rc == 0
+  changed_when: false
+  when: not ansible_check_mode
+
+# Only for the ROLES column: a node is not allowed to give itself this label.
+- name: Worker role label
+  ansible.builtin.command: timeout 10 kubectl label node {{ inventory_hostname }} node-role.kubernetes.io/worker= --overwrite
+  delegate_to: localhost
+  become: false
+  changed_when: true
+  when: not ansible_check_mode
