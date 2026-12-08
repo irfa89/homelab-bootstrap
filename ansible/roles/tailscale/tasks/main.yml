@@ -1,0 +1,82 @@
+# Order matters: prove there is another way in, install, log in, arm the rollback, change, prove it again.
+- name: Before the change
+  ansible.builtin.import_tasks: precheck.yml
+
+- name: Package
+  ansible.builtin.import_tasks: install.yml
+
+- name: Login (new machine only)
+  ansible.builtin.import_tasks: login.yml
+
+- name: Read the current settings
+  ansible.builtin.command: tailscale get --json
+  register: tailscale_get
+  changed_when: false
+  check_mode: false
+  when: tailscale_logged_in or not ansible_check_mode   # a preview has not logged in a new machine
+
+# "tailscale set" is skipped in a preview, so this is where a preview shows the difference.
+- name: Settings that differ
+  ansible.builtin.debug:
+    msg: "{{ item.key }}: '{{ tailscale_current[item.key] | default('(not set)') }}' -> '{{ item.value }}'"
+  loop: "{{ tailscale_changes }}"
+  loop_control:
+    label: "{{ item.key }}"
+  changed_when: true
+
+- name: Change the settings, undo them if a check fails
+  when: not ansible_check_mode
+  block:
+    - name: Remove a rollback timer left by an earlier run
+      ansible.builtin.command: systemctl stop tailscale-rollback.timer   # noqa: command-instead-of-module
+      register: tailscale_old_timer
+      changed_when: false
+      failed_when: tailscale_old_timer.rc not in [0, 5]   # 5 = no such unit
+
+    # Runs on the node, so it works even when Ansible can no longer log in.
+    - name: Arm the rollback timer
+      ansible.builtin.command:
+        argv: >-
+          {{ ['systemd-run', '--collect', '--unit=tailscale-rollback',
+              '--on-active=' ~ tailscale_rollback_after, '--timer-property=AccuracySec=1s']
+             + tailscale_set + tailscale_old_flags }}
+      changed_when: false
+      when: tailscale_changes | length > 0
+
+    - name: Change the settings
+      ansible.builtin.command:
+        argv: "{{ tailscale_set + tailscale_new_flags }}"
+      changed_when: true
+      when: tailscale_changes | length > 0
+
+    - name: Checks
+      ansible.builtin.import_tasks: verify.yml
+
+    # Fails if the timer already fired: then the old settings are back.
+    - name: Everything works, cancel the rollback
+      ansible.builtin.command: systemctl stop tailscale-rollback.timer   # noqa: command-instead-of-module
+      changed_when: false
+      when: tailscale_changes | length > 0
+  rescue:
+    - name: Put the old settings back
+      ansible.builtin.command:
+        argv: "{{ tailscale_set + tailscale_old_flags }}"
+      changed_when: true
+      when: tailscale_changes | length > 0
+
+    - name: Cancel the rollback timer
+      ansible.builtin.command: systemctl stop tailscale-rollback.timer   # noqa: command-instead-of-module
+      changed_when: false
+      failed_when: false
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: >-
+          {{ ansible_failed_task.name }} failed on {{ inventory_hostname }}.
+          {{ 'The old settings are back.' if tailscale_changes | length > 0 else 'No setting was changed.' }}
+
+# Not a failure: on a new machine the expiry can only be turned off after the login.
+- name: Key expiry is still on
+  ansible.builtin.debug:
+    msg: "{{ inventory_hostname }} drops off the tailnet on {{ tailscale_key_expiry }}. Disable key expiry in the admin console."
+  when: tailscale_key_expiry | length > 0

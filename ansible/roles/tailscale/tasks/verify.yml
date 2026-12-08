@@ -1,0 +1,51 @@
+- name: Read the Tailscale status again
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_after
+  changed_when: false
+  retries: 5
+  delay: 3
+  until: tailscale_after.rc == 0 and (tailscale_after.stdout | from_json).BackendState == 'Running'
+
+# <name>-1 means that an old device still has the name.
+- name: The tailnet name is the inventory name
+  ansible.builtin.assert:
+    that: (tailscale_after.stdout | from_json).Self.DNSName.split('.')[0] == inventory_hostname
+    fail_msg: >-
+      The tailnet name is {{ (tailscale_after.stdout | from_json).Self.DNSName }}. Delete the old device in the
+      admin console, rename this one to {{ inventory_hostname }}, and run the playbook again.
+    quiet: true
+
+- name: Read the settings again
+  ansible.builtin.command: tailscale get --json
+  register: tailscale_get_after
+  changed_when: false
+
+- name: Every setting has the wanted value
+  ansible.builtin.assert:
+    that: tailscale_settings | dict2items | difference(tailscale_get_after.stdout | from_json | dict2items) | length == 0
+    quiet: true
+
+- name: A new SSH login works over the tailnet and over the LAN
+  ansible.builtin.command: >-
+    timeout 20 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10
+    -o HostKeyAlias={{ inventory_hostname }} {{ ansible_user }}@{{ item }} hostname
+  delegate_to: localhost
+  become: false
+  loop:
+    - "{{ (tailscale_after.stdout | from_json).Self.TailscaleIPs[0] }}"
+    - "{{ ansible_facts['default_ipv4']['address'] }}"
+  register: tailscale_login
+  changed_when: false
+  failed_when: tailscale_login.rc != 0 or tailscale_login.stdout != inventory_hostname
+
+# accept-dns changes the resolver: image pulls and apt need public names.
+- name: The node resolves public names
+  ansible.builtin.command: timeout 10 getent hosts pkgs.tailscale.com
+  become: false
+  changed_when: false
+
+- name: Pod network still works
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: pod_network.yml
+  when: "'cni0' in ansible_facts"

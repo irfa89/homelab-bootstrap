@@ -1,0 +1,8 @@
+# The key goes in through stdin, so it is never on the node's disk or in its process list.
+- name: Log in
+  ansible.builtin.command:
+    argv: [tailscale, up, --auth-key=file:/dev/stdin, "--hostname={{ inventory_hostname }}", --timeout=60s]
+    stdin: "{{ tailscale_auth_key }}"
+  no_log: true
+  changed_when: true
+  when: not tailscale_logged_in

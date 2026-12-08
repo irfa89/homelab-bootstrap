@@ -1,0 +1,44 @@
+# ControlMaster=no + ControlPath=none: a real new login, not Ansible's open connection.
+- name: SSH over the LAN works (the way in if Tailscale breaks)
+  ansible.builtin.command: >-
+    timeout 20 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10
+    -o HostKeyAlias={{ inventory_hostname }} {{ ansible_user }}@{{ ansible_facts['default_ipv4']['address'] }} hostname
+  delegate_to: localhost
+  become: false
+  register: tailscale_lan_login
+  changed_when: false
+  check_mode: false
+  failed_when: tailscale_lan_login.rc != 0 or tailscale_lan_login.stdout != inventory_hostname
+
+# Fails when Tailscale is not installed yet: that counts as not logged in.
+- name: Read the Tailscale status
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Logged in, or there is an auth key to log in with
+  ansible.builtin.assert:
+    that: tailscale_logged_in or tailscale_auth_key | length > 0
+    fail_msg: >-
+      Tailscale is not running or not logged in on {{ inventory_hostname }}, and TS_AUTHKEY is not set.
+      Nothing changed. New machine: see the steps in tailscale.yml.
+    quiet: true
+  when: not ansible_check_mode
+
+# On a fresh machine k3s is not installed yet, so there is no pod network to check.
+- name: Read the other nodes' addresses
+  ansible.builtin.setup:
+    gather_subset: [network]
+  delegate_to: "{{ item }}"
+  delegate_facts: true
+  become: false
+  loop: "{{ groups['k3s'] | difference([inventory_hostname]) }}"
+  when: "'cni0' in ansible_facts"
+
+- name: Pod network works before the change (a preview only reports it)
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: pod_network.yml
+  when: "'cni0' in ansible_facts"

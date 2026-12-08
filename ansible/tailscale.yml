@@ -1,0 +1,22 @@
+# Tailscale on the k3s nodes: package, login (new machines only) and the settings in
+# roles/tailscale/defaults/main.yml.
+#   Preview: ansible-playbook tailscale.yml -K --check --diff
+#   Apply:   ansible-playbook tailscale.yml -K --diff
+# Ansible itself reaches the nodes over Tailscale. If the checks fail, or Ansible loses the node, the old
+# settings come back within 10 minutes. The way in without Tailscale is SSH to the node's LAN IP.
+#
+# Rebuilt machine (after base.yml, before firewall.yml), not on the tailnet yet:
+#   1. Tailscale admin console: delete the old device, or the new one is called <name>-1.
+#      Create an auth key: one-off, not ephemeral, short expiry.
+#   2. read -rs TS_AUTHKEY && export TS_AUTHKEY        (keeps the key out of the shell history)
+#   3. ansible-playbook tailscale.yml -K --diff -l <name> -e ansible_host=<LAN IP> \
+#        --ssh-extra-args='-o HostKeyAlias=<name>'
+#   4. unset TS_AUTHKEY; admin console: disable key expiry for the device.
+# Rollout: done on all three nodes (2026-12-08). The login of a new machine is not tested yet.
+- name: Tailscale
+  hosts: inspiron:pi4:um890
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  roles:
+    - tailscale

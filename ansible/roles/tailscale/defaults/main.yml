@@ -1,0 +1,19 @@
+# Names and values as in "tailscale get --json". Settings that are not listed are left alone.
+tailscale_settings:
+  hostname: "{{ inventory_hostname }}"
+  accept-dns: true          # MagicDNS
+  accept-routes: false      # a route advertised for the LAN would take over traffic between the nodes
+  exit-node: ""
+  netfilter-mode: "on"
+  shields-up: false         # true blocks SSH over the tailnet
+  ssh: false                # logins go through sshd and the pinned keys only
+  auto-update: true         # tailscaled updates itself, so the role never upgrades the package
+
+# Must be longer than every check at its time limit: about 4 minutes at worst.
+tailscale_rollback_after: 10min
+
+# Fingerprint 2596 A99E AAB3 3821 893C 0A79 458C A832 957F 5868 (compared with the published key, 2026-12-08).
+tailscale_key_sha256: 3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39  # gitleaks:allow (checksum of a public key)
+
+# From the control node's environment, only needed to log in a new machine.
+tailscale_auth_key: "{{ lookup('ansible.builtin.env', 'TS_AUTHKEY') }}"

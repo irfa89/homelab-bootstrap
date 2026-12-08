@@ -1,0 +1,21 @@
+# Worked out from what the tasks read. Not meant to be overridden.
+tailscale_release: "{{ ansible_facts['distribution_release'] }}"
+tailscale_logged_in: "{{ (tailscale_status.stdout | default('{}', true) | from_json).BackendState | default('') == 'Running' }}"
+tailscale_current: "{{ tailscale_get.stdout | default('{}', true) | from_json }}"
+tailscale_changes: "{{ tailscale_settings | dict2items | difference(tailscale_current | dict2items) }}"
+tailscale_changed_keys: "{{ tailscale_changes | map(attribute='key') | list }}"
+
+# [--ssh=False, ...]: the wanted values, and the old ones for the same settings.
+tailscale_new_flags: >-
+  {{ tailscale_changed_keys | zip(tailscale_changes | map(attribute='value'))
+     | map('join', '=') | map('regex_replace', '^', '--') | list }}
+tailscale_old_flags: >-
+  {{ tailscale_changed_keys | zip(tailscale_changed_keys | map('extract', tailscale_current))
+     | map('join', '=') | map('regex_replace', '^', '--') | list }}
+# lose-ssh: without it, "tailscale set" may stop and ask.
+tailscale_set: [/usr/bin/tailscale, set, --accept-risk=lose-ssh]
+
+# Empty when expiry is off. A preview has no status from after the change, so it uses the one from before.
+tailscale_key_expiry: >-
+  {{ ((tailscale_after.stdout | default(tailscale_status.stdout, true) | default('{}', true) | from_json).Self
+     | default({}, true)).KeyExpiry | default('', true) }}
