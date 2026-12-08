@@ -1,0 +1,23 @@
+# Install the lab-container AppArmor profile on every k3s node.
+# /etc/apparmor.d/* is loaded again by apparmor.service at every boot, before k3s starts.
+- name: AppArmor tools are present
+  ansible.builtin.apt:
+    name: [apparmor, apparmor-utils]
+    state: present
+
+- name: lab-container profile (parsed with apparmor_parser before it is written)
+  ansible.builtin.copy:
+    src: lab-container
+    dest: /etc/apparmor.d/lab-container
+    owner: root
+    group: root
+    mode: "0644"
+    validate: apparmor_parser --skip-kernel-load --skip-cache %s
+  notify: reload lab-container
+
+- name: Load it now if a handler is pending
+  ansible.builtin.meta: flush_handlers
+
+- name: Profile is loaded in the kernel
+  ansible.builtin.command: grep -q '^lab-container ' /sys/kernel/security/apparmor/profiles
+  changed_when: false

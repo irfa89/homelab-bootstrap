@@ -1,0 +1,49 @@
+# lab-container — AppArmor profile for lab pods on Ubuntu 26.04 k3s nodes.
+#
+# Same rules as containerd's default `cri-containerd.apparmor.d` profile, plus ONE change:
+# processes in a container may also signal peers whose label is stacked
+# (`lab-container//&unconfined`). Ubuntu 26.04 gives exec'd child processes that stacked
+# label, and the stock profile then denies kill()/SIGTERM to them — which hung Postgres
+# (Dec 3) and LiteLLM/Prisma (Dec 7). Use it from a pod with:
+#   securityContext: {appArmorProfile: {type: Localhost, localhostProfile: lab-container}}
+# Managed by Ansible (roles/apparmor_lab). Doc 17, Phase 1 task #1.
+
+#include <tunables/global>
+
+profile lab-container flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  network,
+  capability,
+  file,
+  umount,
+
+  # Host (privileged) processes may send signals to container processes.
+  signal (receive) peer=unconfined,
+  # Container processes may signal each other — plain and stacked labels (the fix).
+  signal (send,receive) peer=lab-container,
+  signal (send,receive) peer="lab-container//&unconfined",
+
+  deny @{PROC}/* w,   # deny write for all files directly in /proc (not in a subdir)
+  # deny write to files not in /proc/<number>/** or /proc/sys/**
+  deny @{PROC}/{[^1-9],[^1-9][^0-9],[^1-9s][^0-9y][^0-9s],[^1-9][^0-9][^0-9][^0-9/]*}/** w,
+  deny @{PROC}/sys/[^k]** w,  # deny /proc/sys except /proc/sys/k* (effectively /proc/sys/kernel)
+  deny @{PROC}/sys/kernel/{?,??,[^s][^h][^m]**} w,  # deny everything except shm* in /proc/sys/kernel/
+  deny @{PROC}/sysrq-trigger rwklx,
+  deny @{PROC}/kcore rwklx,
+
+  deny mount,
+
+  deny /sys/[^f]*/** wklx,
+  deny /sys/f[^s]*/** wklx,
+  deny /sys/fs/[^c]*/** wklx,
+  deny /sys/fs/c[^g]*/** wklx,
+  deny /sys/fs/cg[^r]*/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+
+  # Processes in the container may trace each other (other LSMs / yama still apply).
+  ptrace (trace,read,tracedby,readby) peer=lab-container,
+  ptrace (trace,read,tracedby,readby) peer="lab-container//&unconfined",
+}

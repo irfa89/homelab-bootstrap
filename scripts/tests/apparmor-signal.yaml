@@ -1,0 +1,44 @@
+# Signal test for the lab-container AppArmor profile (doc 17, Phase 1 task #1).
+# Each pod starts a real child process (coreutils sleep, via exec) and kills it.
+#   default    -> runtime-default profile: expect KILL-DENIED (the bug)
+#   lab-profile -> Localhost lab-container: expect KILL-OK (the fix)
+#   kubectl apply -f scripts/tests/apparmor-signal.yaml
+#   kubectl -n models logs aa-default; kubectl -n models logs aa-lab
+#   kubectl delete -f scripts/tests/apparmor-signal.yaml
+apiVersion: v1
+kind: Pod
+metadata: {name: aa-default, namespace: models}
+spec:
+  nodeSelector: {lab/tier: main}
+  restartPolicy: Never
+  containers:
+    - name: t
+      image: debian:trixie-slim
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "pid1 label:  $(cat /proc/1/attr/current 2>/dev/null)"
+          /bin/sleep 300 & p=$!; sleep 1
+          echo "child label: $(cat /proc/$p/attr/current 2>/dev/null)"
+          if kill $p 2>/dev/null; then echo KILL-OK; else echo KILL-DENIED; fi
+      resources: {requests: {memory: 16Mi}, limits: {memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: aa-lab, namespace: models}
+spec:
+  nodeSelector: {lab/tier: main}
+  restartPolicy: Never
+  securityContext:
+    appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+  containers:
+    - name: t
+      image: debian:trixie-slim
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          echo "pid1 label:  $(cat /proc/1/attr/current 2>/dev/null)"
+          /bin/sleep 300 & p=$!; sleep 1
+          echo "child label: $(cat /proc/$p/attr/current 2>/dev/null)"
+          if kill $p 2>/dev/null; then echo KILL-OK; else echo KILL-DENIED; fi
+      resources: {requests: {memory: 16Mi}, limits: {memory: 64Mi}}

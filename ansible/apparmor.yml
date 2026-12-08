@@ -1,0 +1,8 @@
+# Phase 1 task #1: custom AppArmor profile for pods (replaces appArmorProfile: Unconfined).
+#   Preview: ansible-playbook apparmor.yml -K --check --diff
+#   Apply:   ansible-playbook apparmor.yml -K
+- name: lab-container AppArmor profile on all k3s nodes
+  hosts: k3s
+  become: true
+  roles:
+    - apparmor_lab

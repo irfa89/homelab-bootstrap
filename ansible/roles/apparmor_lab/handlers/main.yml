@@ -1,0 +1,2 @@
+- name: reload lab-container
+  ansible.builtin.command: apparmor_parser --replace --write-cache /etc/apparmor.d/lab-container
