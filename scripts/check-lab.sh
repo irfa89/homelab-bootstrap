@@ -45,10 +45,12 @@ no_priority() { # running pods in the lab namespaces without a lab-* PriorityCla
 }
 check "every lab pod has a lab-* priority" "kubectl get pods -A -o custom-columns=NAME:.metadata.name,PC:.spec.priorityClassName" \
   bash -c "$(declare -f no_priority); [ -z \"\$(no_priority)\" ]"
-# negative test: 1800Mi fits the apps LimitRange max (2Gi) but not the quota (1.5Gi),
-# so only the quota can refuse it. Server-side dry run: nothing is created.
+# negative test: 1800Mi fits the apps LimitRange max (2Gi) but not the quota (1.5Gi), so only the
+# quota can refuse it. The probe meets PSA "restricted" (enforced in apps), otherwise Pod Security
+# would reject it first. Server-side dry run: nothing is created.
+SC='{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}'
 check "quota rejects an oversized pod (negative)" "kubectl -n apps describe resourcequota quota" \
-  bash -c "kubectl -n apps run quota-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"quota-probe\",\"image\":\"busybox:1.37\",\"resources\":{\"requests\":{\"memory\":\"1800Mi\"},\"limits\":{\"memory\":\"1800Mi\"}}}]}}' 2>&1 | grep -q 'exceeded quota'"
+  bash -c "kubectl -n apps run quota-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"quota-probe\",\"image\":\"busybox:1.37\",\"securityContext\":$SC,\"resources\":{\"requests\":{\"memory\":\"1800Mi\"},\"limits\":{\"memory\":\"1800Mi\"}}}]}}' 2>&1 | grep -q 'exceeded quota'"
 # negative test: Pod Security must REJECT a privileged pod in an enforced namespace (dry run).
 check "Pod Security rejects a privileged pod (negative)" "kubectl get ns models --show-labels" \
   bash -c "kubectl -n models run psa-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"psa-probe\",\"image\":\"busybox:1.37\",\"securityContext\":{\"privileged\":true}}]}}' 2>&1 | grep -q 'violates PodSecurity'"
