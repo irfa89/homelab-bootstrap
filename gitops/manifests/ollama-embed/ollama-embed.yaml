@@ -27,6 +27,7 @@ spec:
     metadata:
       labels: {app: ollama-embed}
     spec:
+      priorityClassName: lab-platform
       nodeSelector:
         lab/tier: main
       containers:

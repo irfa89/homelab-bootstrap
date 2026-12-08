@@ -1,0 +1,134 @@
+# Phase 0 guardrails (blueprint 15 §3.3). Synced in wave -2 with the namespaces,
+# so the PriorityClasses exist before any pod asks for one.
+#
+# PriorityClasses: who survives when um890 runs out of memory.
+#   lab-critical > lab-platform > lab-apps > lab-batch (batch never preempts, is evicted first)
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: lab-critical
+value: 100000
+description: Postgres, Tailscale proxies. Evicted last.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: lab-platform
+value: 10000
+description: Valkey, LiteLLM, Ollama, MLflow, Uptime Kuma, Airflow.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: lab-apps
+value: 1000
+description: Production apps.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: lab-batch
+value: 100
+preemptionPolicy: Never
+description: Staging copies, dbt and Airflow task pods. Never evicts anyone.
+---
+# LimitRange: defaults for containers that forget requests/limits, and a ceiling
+# that catches typos (e.g. 40Gi instead of 4Gi). Same in every app namespace.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: data
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {memory: 128Mi}
+      default: {memory: 512Mi}
+      max: {memory: 6Gi}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: models
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {memory: 128Mi}
+      default: {memory: 512Mi}
+      max: {memory: 6Gi}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: observability
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {memory: 128Mi}
+      default: {memory: 512Mi}
+      max: {memory: 6Gi}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: apps
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {memory: 128Mi}
+      default: {memory: 512Mi}
+      max: {memory: 2Gi}
+---
+# ResourceQuota: memory *requests* per namespace (what the scheduler reserves).
+# No limits quota and no CPU quota on purpose (blueprint §5.5: no CPU limits
+# except Ollama; limits may overcommit). Today's use in brackets.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+  namespace: data            # Postgres 1Gi + Valkey 64Mi
+spec:
+  hard:
+    requests.memory: 3Gi
+    pods: "15"
+    persistentvolumeclaims: "5"
+    requests.storage: 100Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+  namespace: models          # LiteLLM 512Mi + ollama-embed 1Gi
+spec:
+  hard:
+    requests.memory: 4608Mi
+    pods: "10"
+    persistentvolumeclaims: "4"
+    requests.storage: 60Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+  namespace: observability   # MLflow 512Mi + Kuma 128Mi; Prometheus/Grafana/Loki come in Phase 2
+spec:
+  hard:
+    requests.memory: 3Gi
+    pods: "15"
+    persistentvolumeclaims: "6"
+    requests.storage: 60Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+  namespace: apps            # rag-starter 256Mi
+spec:
+  hard:
+    requests.memory: 1536Mi
+    pods: "10"
+    persistentvolumeclaims: "4"
+    requests.storage: 20Gi

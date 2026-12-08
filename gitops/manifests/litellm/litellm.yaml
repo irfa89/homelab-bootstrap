@@ -13,6 +13,7 @@ spec:
     metadata:
       labels: {app: litellm}
     spec:
+      priorityClassName: lab-platform
       nodeSelector:
         lab/tier: main
       containers:

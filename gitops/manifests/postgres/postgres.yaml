@@ -7,6 +7,7 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   instances: 1
+  priorityClassName: lab-critical
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
   # Ubuntu 26.04 AppArmor blocks Postgres signalling its own processes -> run unconfined.
   podSecurityContext:

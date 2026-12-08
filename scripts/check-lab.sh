@@ -32,6 +32,24 @@ else
   bad "Argo CD" "kubectl apply -f gitops/bootstrap/argocd.yaml"
 fi
 
+echo "Guardrails"
+for ns in data models observability apps; do
+  check "$ns: quota + LimitRange" "kubectl -n $ns get resourcequota,limitrange" \
+    bash -c "kubectl -n $ns get resourcequota quota && kubectl -n $ns get limitrange defaults"
+done
+no_priority() { # running pods in the lab namespaces without a lab-* PriorityClass
+  for n in data models observability apps; do
+    kubectl -n "$n" get pods --field-selector=status.phase=Running \
+      -o jsonpath='{range .items[*]}{.metadata.name} {.spec.priorityClassName}{"\n"}{end}'
+  done | awk '$2 !~ /^lab-/'
+}
+check "every lab pod has a lab-* priority" "kubectl get pods -A -o custom-columns=NAME:.metadata.name,PC:.spec.priorityClassName" \
+  bash -c "$(declare -f no_priority); [ -z \"\$(no_priority)\" ]"
+# negative test: 1800Mi fits the apps LimitRange max (2Gi) but not the quota (1.5Gi),
+# so only the quota can refuse it. Server-side dry run: nothing is created.
+check "quota rejects an oversized pod (negative)" "kubectl -n apps describe resourcequota quota" \
+  bash -c "kubectl -n apps run quota-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"quota-probe\",\"image\":\"busybox:1.37\",\"resources\":{\"requests\":{\"memory\":\"1800Mi\"},\"limits\":{\"memory\":\"1800Mi\"}}}]}}' 2>&1 | grep -q 'exceeded quota'"
+
 echo "Data"
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."

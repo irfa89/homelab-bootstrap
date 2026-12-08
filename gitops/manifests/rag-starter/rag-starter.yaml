@@ -11,6 +11,7 @@ spec:
     metadata:
       labels: {app: rag-starter}
     spec:
+      priorityClassName: lab-apps
       containers:
         - name: api
           image: ghcr.io/irfa89/rag-starter

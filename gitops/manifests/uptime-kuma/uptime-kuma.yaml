@@ -15,6 +15,7 @@ spec:
     metadata:
       labels: {app: uptime-kuma}
     spec:
+      priorityClassName: lab-platform
       nodeSelector:
         lab/tier: arm
       tolerations:

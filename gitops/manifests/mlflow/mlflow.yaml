@@ -29,6 +29,7 @@ spec:
     metadata:
       labels: {app: mlflow}
     spec:
+      priorityClassName: lab-platform
       nodeSelector:
         lab/tier: main
       containers:

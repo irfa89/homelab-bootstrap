@@ -12,6 +12,7 @@ spec:
     metadata:
       labels: {app: valkey}
     spec:
+      priorityClassName: lab-platform
       nodeSelector:
         lab/tier: main
       containers:
