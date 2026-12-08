@@ -11,7 +11,8 @@ spec:
   # Planned restarts: wait at most 30 s for clients to disconnect (default 180 s), then fast shutdown.
   smartShutdownTimeout: 30
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
-  # Ubuntu 26.04 AppArmor blocks Postgres signalling its own processes -> run unconfined.
+  # Ubuntu 26.04's stock AppArmor profile blocks Postgres signalling its own processes ->
+  # lab-container profile (Ansible role apparmor_lab) allows it.
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 26
@@ -20,7 +21,8 @@ spec:
     seccompProfile:
       type: RuntimeDefault
     appArmorProfile:
-      type: Unconfined
+      type: Localhost
+      localhostProfile: lab-container
   storage:
     size: 30Gi
     storageClass: local-path

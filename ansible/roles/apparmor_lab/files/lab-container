@@ -2,9 +2,11 @@
 #
 # Same rules as containerd's default `cri-containerd.apparmor.d` profile, plus ONE change:
 # processes in a container may also signal peers whose label is stacked
-# (`lab-container//&unconfined`). Ubuntu 26.04 gives exec'd child processes that stacked
-# label, and the stock profile then denies kill()/SIGTERM to them — which hung Postgres
-# (Dec 3) and LiteLLM/Prisma (Dec 7). Use it from a pod with:
+# (`lab-container//&unconfined`). On Ubuntu 26.04 every container process — PID 1 too —
+# carries that stacked label (verified Dec 7: `cri-containerd.apparmor.d//&unconfined`), so
+# the stock rule `peer=cri-containerd.apparmor.d` never matches and every kill()/SIGTERM
+# between processes in a container is denied — which hung Postgres (Dec 3) and
+# LiteLLM/Prisma (Dec 7). Use it from a pod with:
 #   securityContext: {appArmorProfile: {type: Localhost, localhostProfile: lab-container}}
 # Managed by Ansible (roles/apparmor_lab). Doc 17, Phase 1 task #1.
 

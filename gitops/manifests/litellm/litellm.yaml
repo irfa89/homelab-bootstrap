@@ -14,14 +14,12 @@ spec:
       labels: {app: litellm}
     spec:
       priorityClassName: lab-platform
-      # Ubuntu 26.04 AppArmor (cri-containerd.apparmor.d) on um890 denies signals to child
-      # processes, whose label is stacked (cri-containerd.apparmor.d//&unconfined). Prisma's
-      # CLI then can't stop its schema engine after `migrate` and LiteLLM hangs at startup
-      # forever (dmesg: apparmor="DENIED" operation="signal"). Same cause as Postgres.
-      # Proper fix (custom profile allowing that peer) is tracked in doc 17; then remove this.
+      # lab-container (Ansible role apparmor_lab, on every k3s node): the stock profile denies
+      # signals between container processes on Ubuntu 26.04, which hung Prisma at startup.
       securityContext:
         appArmorProfile:
-          type: Unconfined
+          type: Localhost
+          localhostProfile: lab-container
       nodeSelector:
         lab/tier: main
       containers:
