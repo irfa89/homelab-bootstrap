@@ -46,7 +46,7 @@
       changed_when: false
       check_mode: false
 
-    - name: Drain {{ inventory_hostname }}
+    - name: Drain the node
       ansible.builtin.command: >
         kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data --timeout=300s
       delegate_to: localhost
@@ -96,7 +96,7 @@
       changed_when: false
       check_mode: false
 
-    - name: Uncordon {{ inventory_hostname }}
+    - name: Uncordon the node
       ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
       delegate_to: localhost
       become: false
