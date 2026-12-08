@@ -10,6 +10,18 @@
     - 20auto-upgrades
     - 52lab-unattended-upgrades
 
+# The trailing slash creates the directory where needrestart is not installed (inspiron),
+# so the rule is already there if it ever is.
+- name: Library updates never restart k3s (needrestart)
+  ansible.builtin.copy:
+    src: 90-lab-k3s.conf
+    dest: /etc/needrestart/conf.d/
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+    validate: perl -c %s
+
 - name: Upgrade service and timers are on
   ansible.builtin.systemd_service:
     name: "{{ item }}"
