@@ -3,9 +3,9 @@
 #   Apply:   ansible-playbook firewall.yml -K --diff
 # If the checks fail, or Ansible loses the node, UFW turns itself off again within 10 minutes.
 # By hand, at the node's own keyboard: sudo ufw disable
-# Rollout: inspiron done (2026-12-08). Next pi4, then um890: add each one once the previous one is verified.
+# Rollout: inspiron and pi4 done (2026-12-08). Next um890: add it once pi4 has passed a reboot.
 - name: Firewall
-  hosts: inspiron
+  hosts: inspiron:pi4
   serial: 1
   any_errors_fatal: true
   become: true
