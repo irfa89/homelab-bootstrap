@@ -23,6 +23,21 @@ check "nodes Ready" "kubectl get nodes" \
   bash -c '! kubectl get nodes --no-headers | grep -v " Ready"'
 kubectl get nodes --no-headers 2>/dev/null | awk '{print "       " $1, $2}'
 
+echo "Pod network"
+# A node can be Ready while its pods cannot reach other nodes (lost flannel routes), and the service
+# checks below all go through um890. So connect from a pod on inspiron straight to pod IPs.
+# The probe is a k3s svclb pod: one runs on inspiron anyway, and its image has nc.
+pod_to_pod() { # pod_to_pod <from node> <to node> <namespace> <label> <port>
+  local probe ip
+  probe=$(kubectl -n kube-system get pods --field-selector "spec.nodeName=$1,status.phase=Running" -o name | grep -m1 /svclb-)
+  ip=$(kubectl -n "$3" get pods -l "$4" --field-selector "spec.nodeName=$2,status.phase=Running" -o jsonpath='{.items[0].status.podIP}')
+  [[ -n $probe && -n $ip ]] && kubectl -n kube-system exec "$probe" -- nc -z -w 3 "$ip" "$5"
+}
+check "pod on inspiron -> pod on um890 (Postgres)" "ssh inspiron 'ip route | grep flannel' (2 routes expected; none: restart k3s-agent)" \
+  pod_to_pod inspiron um890 data cnpg.io/cluster=pg 5432
+check "pod on inspiron -> pod on pi4 (Uptime Kuma)" "ssh inspiron 'ip route | grep flannel' (2 routes expected; none: restart k3s-agent)" \
+  pod_to_pod inspiron pi4 observability app=uptime-kuma 3001
+
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
   kubectl -n argocd get applications --no-headers \
