@@ -45,10 +45,14 @@ um890. Bump both together; don't install kubectl from snap or apt.
 
 ## Secrets
 
-- Never print, `cat`, or commit `~/.lab-secrets.env` or `apps/rag-starter/.env`.
+- Secrets are SOPS-encrypted in `secrets/*.sops.yaml`. Keep them out of `gitops/`: Argo CD would
+  apply the ciphertext.
+- Never print, `cat`, or commit `~/.config/sops/age/keys.txt`, `~/.lab-secrets.env` or
+  `apps/rag-starter/.env`, and never print `sops decrypt` output.
 - Never print or commit a `postgresql://` connection string (they contain passwords). That includes
   output from `kubectl get secret -o yaml`, `kubectl exec ... env` and logs.
-- `scripts/make-secrets.sh` loads secrets into the cluster; `check-lab.sh` output is safe to show.
+- `scripts/apply-secrets.sh` loads them into the cluster (the user runs it; preview with `--check`).
+  Don't use `kubectl diff` on Secrets. `--check` and `check-lab.sh` output is safe to show.
 
 ## Pods
 

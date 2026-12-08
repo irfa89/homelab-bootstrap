@@ -1,0 +1,15 @@
+# Once per clone:  pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks protect --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: secrets-encrypted
+        name: everything in secrets/ is encrypted
+        entry: scripts/check-encrypted.sh
+        language: system
+        files: ^secrets/

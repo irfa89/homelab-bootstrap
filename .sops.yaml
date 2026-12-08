@@ -1,0 +1,7 @@
+# Which files SOPS encrypts, and for which key. The private key is in ~/.config/sops/age/keys.txt
+# on the Aurora, with a copy in Bitwarden ("homelab age key (SOPS)"). Only the public key goes here.
+creation_rules:
+  - path_regex: ^secrets/.*\.sops\.yaml$
+    # Only values are encrypted: names and labels stay readable in diffs.
+    encrypted_regex: '^(data|stringData)$'
+    age: age189cwy3upay73c8jypvs98948y8auytuhu8tf2kghy94tvld0v3xs9pceen

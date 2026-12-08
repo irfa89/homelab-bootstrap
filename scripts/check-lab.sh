@@ -4,10 +4,10 @@
 # Each line prints OK or FAIL with a hint. Safe to run any time.
 set -uo pipefail
 
-ENV_FILE="$HOME/.lab-secrets.env"
-[[ -f "$ENV_FILE" ]] || { echo "Missing $ENV_FILE — run ./scripts/make-secrets.sh first"; exit 1; }
-# shellcheck disable=SC1090
-source "$ENV_FILE"
+# The two passwords the checks need come from the live Secrets and are never printed.
+secret_value() { kubectl -n "$1" get secret "$2" -o json | jq -er --arg k "$3" '.data[$k] | @base64d'; }
+VALKEY_PASSWORD=$(secret_value data valkey password) && LITELLM_MASTER_KEY=$(secret_value models litellm-env LITELLM_MASTER_KEY) \
+  || { echo "Cannot read the lab secrets — is the cluster up? If so: ./scripts/apply-secrets.sh"; exit 1; }
 
 HOST=${LAB_HOST:-um890}
 pass=0; fail=0

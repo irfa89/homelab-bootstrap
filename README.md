@@ -1,8 +1,8 @@
 # homelab-bootstrap (irfa89)
 
 Everything that runs on the k3s cluster, kept in Git. You change a file, push, and Argo CD makes the
-cluster match within about 3 minutes. Passwords never go in Git; they live in `~/.lab-secrets.env`
-on the Aurora (and in your password manager).
+cluster match within about 3 minutes. Passwords are in Git only encrypted (SOPS + age, in `secrets/`);
+the age key that opens them is on the Aurora and in Bitwarden, never in Git or the cluster.
 
 ## What you get
 
@@ -25,7 +25,8 @@ the UM890 CPU; Gemini is the fallback when both GPUs are off.
 gitops/bootstrap/   Argo CD itself + the root "app of apps" (applied once by hand)
 gitops/apps/        one file per service; Argo CD deploys whatever is in here
 gitops/manifests/   the Kubernetes files for each service
-scripts/            make-secrets.sh (passwords -> cluster), check-lab.sh (is it all working?)
+secrets/            encrypted Kubernetes Secrets, loaded by hand (Argo CD does not read this folder)
+scripts/            apply-secrets.sh (secrets/ -> cluster), check-lab.sh (is it all working?)
 apps/rag-starter/   the starter app (code, tests, Dockerfile) — parked; runs locally only
 .github/workflows/  rag-starter build (manual only while parked)
 ```
@@ -51,15 +52,18 @@ git remote add origin git@github.com:irfa89/homelab-bootstrap.git
 git push -u origin main
 ```
 
-Public is fine: nothing secret is in this repo, and Argo CD can read it without a password.
+Public is fine: every secret in this repo is encrypted, and Argo CD can read it without a password.
 
 **2. Passwords into the cluster**
 
-```bash
-./scripts/make-secrets.sh
-```
+Put the age key back from Bitwarden (secure note "homelab age key (SOPS)") as
+`~/.config/sops/age/keys.txt`, mode 600. `age-keygen -y ~/.config/sops/age/keys.txt` must print the
+public key in `.sops.yaml`. Then:
 
-Then copy `~/.lab-secrets.env` into your password manager as a secure note.
+```bash
+pre-commit install            # blocks commits with unencrypted secrets
+./scripts/apply-secrets.sh
+```
 
 **3. Install Argo CD**
 
@@ -122,8 +126,13 @@ rag-starter -> Package settings -> Change visibility -> Public. Then `git pull` 
   `kubectl kustomize gitops/manifests/litellm`.
 - Change the chat model: `ollama pull <tag>` on the Aurora (and laptop), edit the two
   `ollama_chat/...` lines in `gitops/manifests/litellm/config.yaml`, push.
-- Add the Gemini key later: put it in `~/.lab-secrets.env`, re-run `./scripts/make-secrets.sh`,
-  then `kubectl -n models rollout restart deploy/litellm`.
+- Change a secret, such as the Gemini key: `sops secrets/litellm.sops.yaml`,
+  `./scripts/apply-secrets.sh --check`, `./scripts/apply-secrets.sh`, then
+  `kubectl -n models rollout restart deploy/litellm`. Commit the encrypted file. A Postgres password
+  appears twice in its file: on its own and inside the connection URL.
+- Argo CD does not restore a deleted Secret: run `./scripts/apply-secrets.sh` again.
+- If the age key leaks, make a new key **and** change every password: old encrypted files stay
+  readable in this repo's public history.
 - Gemini free tier may use your prompts to improve Google's products: keep work and personal
   data on `local-chat`.
 - Your Claude Pro plan covers Claude Code, not API calls from your apps.
