@@ -1,9 +1,9 @@
 # Base setup of a lab machine: packages, unattended-upgrades, pinned SSH keys, SSH keys-only.
 #   Preview: ansible-playbook base.yml -K --check --diff
 #   Apply:   ansible-playbook base.yml -K --diff
-# Rollout: inspiron first. Once it is verified, widen `hosts` to pi4, then um890.
+# Rollout: inspiron and pi4 done (2026-12-08). Next: widen `hosts` to um890.
 - name: Base setup
-  hosts: inspiron
+  hosts: inspiron:pi4
   serial: 1
   any_errors_fatal: true
   become: true
