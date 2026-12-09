@@ -1,0 +1,8 @@
+[Unit]
+Description=Second copy of the pi4 restic repos on the Aurora (doc 17 #4)
+
+[Service]
+Type=oneshot
+ExecStart=%h/code/homelab-bootstrap/scripts/aurora-backup-copy.sh
+Nice=10
+IOSchedulingClass=idle

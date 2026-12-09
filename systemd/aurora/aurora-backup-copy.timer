@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily copy of the pi4 restic repos to the Aurora
+
+[Timer]
+OnCalendar=*-*-* 12:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
