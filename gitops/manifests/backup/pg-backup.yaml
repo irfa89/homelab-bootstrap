@@ -1,0 +1,99 @@
+# Every night: pg_dump of every database -> restic on pi4 (ansible/appliance.yml) -> heartbeat to Uptime Kuma.
+# Secrets: secrets/backup.sops.yaml. The dump container has no restic password, the upload container no
+# database password.
+# Run it now: kubectl -n data create job --from=cronjob/pg-backup pg-backup-manual
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pg-backup
+  namespace: data
+spec:
+  schedule: "30 3 * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 7200      # um890 was down at 03:30: still run until 05:30
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {app: pg-backup}
+        spec:
+          restartPolicy: Never
+          priorityClassName: lab-batch
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          nodeSelector:
+            lab/tier: main
+          securityContext:
+            fsGroup: 26
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+          initContainers:
+            - name: dump
+              # Same image as the cluster (manifests/postgres): pg_dump must not be older than the server.
+              image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+              command: [bash, -euo, pipefail, -c]
+              args:
+                - |
+                  dbs=$(psql -XAtc "select datname from pg_database
+                    where datallowconn and not datistemplate and datname !~ '^restore_test_' order by 1")
+                  [[ -n $dbs ]]
+                  # -Z0: restic compresses, and finds unchanged data only in uncompressed dumps.
+                  while IFS= read -r db; do
+                    pg_dump -Fc -Z0 -f "/dumps/$db.dump" "$db"
+                    echo "dumped $db"
+                  done <<<"$dbs"
+                  # Roles without their passwords: those are in SOPS.
+                  pg_dumpall --globals-only --no-role-passwords -f /dumps/globals.sql
+              env:
+                - {name: PGHOST, value: pg-rw.data.svc.cluster.local}
+                - {name: PGDATABASE, value: postgres}
+                - {name: PGSSLMODE, value: require}
+                - name: PGUSER
+                  valueFrom: {secretKeyRef: {name: pg-backup, key: username}}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: pg-backup, key: password}}
+              securityContext: &restricted
+                runAsNonRoot: true
+                runAsUser: 26
+                runAsGroup: 26
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources: &resources
+                requests: {memory: 128Mi}
+                limits: {memory: 512Mi}
+              volumeMounts: &mounts
+                - {name: dumps, mountPath: /dumps}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: upload
+              image: restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76
+              workingDir: /dumps
+              command: [sh, -euc]
+              args:
+                - |
+                  restic backup --no-cache --retry-lock 10m --host pg .
+                  wget -q -T 20 -O /dev/null "http://uptime-kuma.observability.svc.cluster.local:3001/api/push/$PUSH_TOKEN?status=up&msg=OK"
+              env:
+                - {name: RESTIC_REST_USERNAME, value: pg}
+                - name: RESTIC_REPOSITORY
+                  valueFrom: {secretKeyRef: {name: pg-backup-restic, key: repository}}
+                - name: RESTIC_REST_PASSWORD
+                  valueFrom: {secretKeyRef: {name: pg-backup-restic, key: rest-password}}
+                - name: RESTIC_PASSWORD
+                  valueFrom: {secretKeyRef: {name: pg-backup-restic, key: restic-password}}
+                - name: PUSH_TOKEN
+                  valueFrom: {secretKeyRef: {name: pg-backup-restic, key: push-token}}
+              securityContext: *restricted
+              resources: *resources
+              volumeMounts: *mounts
+          volumes:
+            - name: dumps
+              emptyDir: {sizeLimit: 20Gi}
+            - name: tmp
+              emptyDir: {sizeLimit: 1Gi}

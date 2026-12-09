@@ -1,0 +1,8 @@
+#!/bin/bash
+# lab-backup-upload <name>: send the current directory to restic, then tell Uptime Kuma. Managed by Ansible.
+# Any failure, also a file that restic could not read (exit code 3), means no heartbeat: Kuma alerts.
+set -euo pipefail
+restic backup --quiet --retry-lock 10m --host "$1" .
+# Through stdin, so that the push token is not in ps.
+curl -fsS -m 20 --retry 5 --retry-all-errors -o /dev/null -K - <<<"url = \"$KUMA_PUSH_URL?status=up&msg=OK\""
+touch "$STATE_DIRECTORY/$1.last-success"      # read by scripts/check-lab.sh

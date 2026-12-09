@@ -7,7 +7,8 @@
 # Rebuilt um890, same name and same LAN IP:
 #   1. base.yml, tailscale.yml (see the steps there), apparmor.yml, each with -l um890.
 #   2. The server token, from one of:
-#      - the state backup: put server/db/state.db and server/token back in /var/lib/rancher/k3s (root, 0600).
+#      - the state backup (repo k3s, see scripts/restore-test.sh): put db/state.db, cred/, tls/ and token back in
+#        /var/lib/rancher/k3s/server (owner root, modes as restored). Without cred/ the Secrets may be unreadable.
 #        This is the old cluster again.
 #      - Bitwarden: read -rs K3S_TOKEN && export K3S_TOKEN      (keeps it out of the shell history)
 #        Without a state.db this is a new, empty cluster with the old token.

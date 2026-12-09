@@ -1,0 +1,18 @@
+# Appliance (pi4): restic REST server for all backups, and the nightly backup of Uptime Kuma.
+#   Preview: ansible-playbook appliance.yml -K --check --diff
+#   Apply:   ansible-playbook appliance.yml -K --diff
+# Needs secrets/hosts/backup.sops.yaml (scripts/new-backup-secrets.sh).
+# The server is append-only and listens only on the Tailscale address. Nothing here deletes backups.
+# Undo: sudo systemctl disable --now lab-rest-server lab-backup-kuma.timer
+# Rollout: done on pi4 (2026-12-08).
+- name: Appliance
+  hosts: appliance
+  any_errors_fatal: true
+  become: true
+  vars_files: [vars/backup.yml]
+  roles:
+    - appliance
+    - role: backup_job
+      backup_job_name: kuma
+      backup_job_time: "03:50"
+      backup_job_writable: /var/lib/uptime-kuma

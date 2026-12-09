@@ -1,0 +1,35 @@
+# All from the Aurora, and nearly all negative: what must NOT work.
+- name: It answers over Tailscale, and refuses a request without a login
+  ansible.builtin.uri:
+    url: http://{{ backup_address }}:{{ backup_port }}/pg/config
+    status_code: 401
+  delegate_to: localhost
+  become: false
+  register: appliance_answer
+  retries: 6
+  delay: 5
+  until: appliance_answer is succeeded
+
+- name: The port is closed on the LAN
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ ansible_facts['default_ipv4']['address'] }}/{{ backup_port }}'
+  delegate_to: localhost
+  become: false
+  register: appliance_lan
+  changed_when: false
+  failed_when: appliance_lan.rc == 0
+
+# The DELETE names an object that cannot exist, so it is harmless even if the server were not append-only.
+- name: The kuma login cannot read another repo (401) or delete from its own (403)
+  ansible.builtin.uri:
+    url: http://{{ backup_address }}:{{ backup_port }}/{{ item.path }}
+    method: "{{ item.method }}"
+    url_username: kuma
+    url_password: "{{ backup_secret['kuma-rest-password'] }}"
+    force_basic_auth: true
+    status_code: "{{ item.status }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+  loop:
+    - {method: GET, path: k3s/config, status: 401}
+    - {method: DELETE, path: "kuma/data/{{ '0' * 64 }}", status: 403}

@@ -1,6 +1,9 @@
-# Ansible collections the playbooks need (community.general: the ufw module in roles/firewall).
+# Ansible collections the playbooks need (community.general: the ufw module in roles/firewall;
+# community.sops: the passwords in vars/backup.yml).
 #   Install: ansible-galaxy collection install -r requirements.yml -p ~/.ansible/collections --force
 # --force: Ubuntu's ansible package already has a copy, but ansible-lint (installed with uv) cannot see it.
 collections:
   - name: community.general
     version: 12.1.0
+  - name: community.sops
+    version: 2.2.7

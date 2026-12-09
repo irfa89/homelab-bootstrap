@@ -1,0 +1,30 @@
+# Only here are repos made: a backup job with a wrong address fails instead of starting a new, empty repo.
+# restic exits with 10 only if there is no repo. The passwords go through stdin, so they are not in ps.
+- name: Every repo exists
+  ansible.builtin.shell:
+    cmd: |
+      set -a; . /dev/stdin; set +a
+      restic --no-cache --no-lock cat config >/dev/null 2>&1 && exit 0
+      rc=$?
+      [ $rc -eq 10 ] || { echo "restic cat config: exit code $rc" >&2; exit $rc; }
+      restic --no-cache init >/dev/null && echo created
+    executable: /bin/bash
+    stdin: |
+      RESTIC_REPOSITORY=rest:http://{{ backup_address }}:{{ backup_port }}/{{ item }}/
+      RESTIC_REST_USERNAME={{ item }}
+      RESTIC_REST_PASSWORD={{ backup_secret[item ~ '-rest-password'] }}
+      RESTIC_PASSWORD={{ backup_secret[item ~ '-restic-password'] }}
+  delegate_to: localhost
+  become: false
+  no_log: true
+  loop: "{{ backup_repos }}"
+  register: appliance_repos
+  changed_when: appliance_repos.stdout == 'created'
+  failed_when: false
+
+# No loop over the registered results: a failure would print them, passwords included.
+- name: No repo failed
+  ansible.builtin.assert:
+    that: appliance_repos.results | map(attribute='rc') | max == 0
+    fail_msg: "{{ appliance_repos.results | map(attribute='stderr') | join(' ') }}"
+    quiet: true

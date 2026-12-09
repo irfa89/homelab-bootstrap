@@ -1,0 +1,10 @@
+# Managed by Ansible (roles/backup_job).
+[Unit]
+Description=Nightly backup: {{ backup_job_name }}
+
+[Timer]
+OnCalendar=*-*-* {{ backup_job_time }}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

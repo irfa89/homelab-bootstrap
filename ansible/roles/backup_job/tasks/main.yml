@@ -1,0 +1,75 @@
+- name: Packages
+  ansible.builtin.apt:
+    name: [restic, sqlite3, curl]
+    state: present
+    update_cache: true
+    cache_valid_time: 86400
+  environment:
+    NEEDRESTART_MODE: l   # list only: installing a package must never restart k3s or other services
+
+- name: Scripts
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: /usr/local/sbin/{{ item.dest }}
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - {src: "collect-{{ backup_job_name }}", dest: "lab-backup-collect-{{ backup_job_name }}"}
+    - {src: lab-backup-upload, dest: lab-backup-upload}
+  loop_control:
+    label: "{{ item.dest }}"
+  register: backup_job_scripts
+
+- name: Passwords
+  ansible.builtin.template:
+    src: job.env.j2
+    dest: /etc/lab-backup-{{ backup_job_name }}.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  register: backup_job_env
+
+- name: Service and timer
+  ansible.builtin.template:
+    src: job.{{ item }}.j2
+    dest: /etc/systemd/system/lab-backup-{{ backup_job_name }}.{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  register: backup_job_units
+
+- name: Has it ever succeeded?
+  ansible.builtin.stat:
+    path: /var/lib/lab-backup/{{ backup_job_name }}.last-success
+  register: backup_job_success
+
+- name: Back up and switch on the timer
+  when: not ansible_check_mode
+  block:
+    - name: Read the new units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    # A failure stops the play here, so the timer is only switched on for a job that works.
+    - name: Back up now (first time, or something changed)
+      ansible.builtin.command: systemctl start lab-backup-{{ backup_job_name }}.service   # noqa: command-instead-of-module
+      changed_when: true
+      when: >-
+        not backup_job_success.stat.exists or backup_job_scripts is changed
+        or backup_job_env is changed or backup_job_units is changed
+
+    - name: Timer
+      ansible.builtin.systemd_service:
+        name: lab-backup-{{ backup_job_name }}.timer
+        enabled: true
+        state: started
+
+    - name: Read the last result
+      ansible.builtin.command: systemctl show -P Result lab-backup-{{ backup_job_name }}.service   # noqa: command-instead-of-module
+      register: backup_job_result
+      changed_when: false
+      failed_when: backup_job_result.stdout != 'success'

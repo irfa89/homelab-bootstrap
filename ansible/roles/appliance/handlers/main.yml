@@ -1,0 +1,6 @@
+- name: Restart the REST server
+  ansible.builtin.systemd_service:
+    name: lab-rest-server
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode   # in the first preview there is no service yet

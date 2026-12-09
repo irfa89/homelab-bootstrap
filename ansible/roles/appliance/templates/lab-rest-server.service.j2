@@ -1,0 +1,35 @@
+# Managed by Ansible (roles/appliance).
+[Unit]
+Description=restic REST server for the lab backups (append-only, tailnet only)
+Wants=tailscaled.service
+After=tailscaled.service
+# The mount is "nofail": without these two, backups could land on the root disk.
+RequiresMountsFor={{ backup_mount }}
+AssertPathIsMountPoint={{ backup_mount }}
+# At boot the Tailscale address can come up late: keep trying.
+StartLimitIntervalSec=0
+
+[Service]
+User=restic-rest-server
+Group=restic-rest-server
+LoadCredential=htpasswd:/etc/lab-rest-server.htpasswd
+ExecStart=/usr/bin/restic-rest-server --path {{ backup_data }} --listen {{ backup_address }}:{{ backup_port }} \
+  --append-only --private-repos --htpasswd-file ${CREDENTIALS_DIRECTORY}/htpasswd
+Restart=always
+RestartSec=5
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths={{ backup_data }}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

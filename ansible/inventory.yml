@@ -16,6 +16,10 @@ all:
         pi4:
           k3s_agent_labels: [lab/tier=arm]
           k3s_agent_taints: ["lab/arch=arm64:NoSchedule"]
+    # REST server for the backups, and the backup of Uptime Kuma. Does not need k3s: pi4 leaves it one day.
+    appliance:
+      hosts:
+        pi4:
     dev:
       hosts:
         aurora:   {ansible_host: 192.168.68.204, ansible_connection: local}

@@ -1,0 +1,16 @@
+# Nightly backup of the k3s state on um890. Run appliance.yml first.
+#   Preview: ansible-playbook k3s_state_backup.yml -K --check --diff
+#   Apply:   ansible-playbook k3s_state_backup.yml -K --diff
+# Never restarts k3s. The first apply also makes the first backup.
+# Undo: sudo systemctl disable --now lab-backup-k3s.timer
+# Rollout: done on um890 (2026-12-08, k3s not restarted).
+- name: K3s state backup
+  hosts: k3s_server
+  any_errors_fatal: true
+  become: true
+  vars_files: [vars/backup.yml]
+  roles:
+    - role: backup_job
+      backup_job_name: k3s
+      backup_job_time: "03:10"
+      backup_job_writable: /var/lib/rancher/k3s/server/db

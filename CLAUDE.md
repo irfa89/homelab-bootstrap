@@ -51,8 +51,14 @@ um890. Bump both together; don't install kubectl from snap or apt.
   `apps/rag-starter/.env`, and never print `sops decrypt` output.
 - Never print or commit a `postgresql://` connection string (they contain passwords). That includes
   output from `kubectl get secret -o yaml`, `kubectl exec ... env` and logs.
+- `secrets/hosts/` is for Ansible only (backup passwords). Never load it into the cluster.
 - `scripts/apply-secrets.sh` loads them into the cluster (the user runs it; preview with `--check`).
   Don't use `kubectl diff` on Secrets. `--check` and `check-lab.sh` output is safe to show.
+
+## Backups
+
+- No real app or data until the backups run nightly and `scripts/restore-test.sh` has passed.
+- The REST server on pi4 stays append-only. Only `ansible/prune_backups.yml` removes backups, and the user runs it.
 
 ## Pods
 

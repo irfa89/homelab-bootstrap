@@ -97,5 +97,19 @@ check "MLflow" "kubectl -n observability logs deploy/mlflow (first start takes 1
 check "Uptime Kuma (needs pi4 joined)" "kubectl -n observability get pods -o wide" \
   curl -fsS -m 5 -o /dev/null "http://$HOST:3001"
 
+echo "Backups"
+BACKUP_IP=$(tailscale ip -4 pi4 2>/dev/null)
+PI4_LAN=$(kubectl get node pi4 -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)
+check "REST server asks for a login (tailnet)" "ssh pi4 systemctl status lab-rest-server" \
+  bash -c "[ \"\$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://$BACKUP_IP:8000/pg/config)\" = 401 ]"
+check "REST server NOT on the LAN (pi4:8000 closed)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
+  bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/8000' 2>/dev/null"
+check "Postgres backup succeeded in the last 26 h" "kubectl -n data get cronjob,job" \
+  bash -c "kubectl -n data get cronjob pg-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
+for job in um890:k3s pi4:kuma; do
+  check "${job#*:} backup succeeded in the last 26 h" "ssh ${job%:*} systemctl status lab-backup-${job#*:}" \
+    bash -c "ssh -o BatchMode=yes -o ConnectTimeout=5 ${job%:*} find /var/lib/lab-backup/${job#*:}.last-success -mmin -1560 | grep -q ."
+done
+
 echo
 echo "$pass OK, $fail FAIL"

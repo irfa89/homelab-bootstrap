@@ -1,0 +1,32 @@
+# Managed by Ansible (roles/backup_job).
+[Unit]
+Description=Nightly backup: {{ backup_job_name }}
+Wants=network-online.target
+After=network-online.target tailscaled.service
+StartLimitIntervalSec=3h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+# In RAM, and removed when the job ends: the copies hold keys.
+RuntimeDirectory=lab-backup-{{ backup_job_name }}
+RuntimeDirectoryMode=0700
+WorkingDirectory=/run/lab-backup-{{ backup_job_name }}
+StateDirectory=lab-backup
+CacheDirectory=lab-backup
+CacheDirectoryMode=0700
+Environment=RESTIC_CACHE_DIR=/var/cache/lab-backup
+EnvironmentFile=/etc/lab-backup-{{ backup_job_name }}.env
+ExecStartPre=/usr/local/sbin/lab-backup-collect-{{ backup_job_name }}
+ExecStart=/usr/local/sbin/lab-backup-upload {{ backup_job_name }}
+Restart=on-failure
+RestartSec=10min
+TimeoutStartSec=1h
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths={{ backup_job_writable }}
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

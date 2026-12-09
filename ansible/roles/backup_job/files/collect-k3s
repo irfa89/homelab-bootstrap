@@ -1,0 +1,16 @@
+#!/bin/bash
+# Put a consistent copy of the k3s state in the current directory (RAM, root only). Managed by Ansible.
+# cred/ has the key that decrypts the Secrets in state.db; tls/ has the cluster CA.
+set -euo pipefail
+umask 077
+src=${1:-/var/lib/rancher/k3s/server}
+
+[[ -s $src/db/state.db ]]          # sqlite3 would create a missing database
+mkdir db
+timeout 300 sqlite3 -bail "$src/db/state.db" '.timeout 10000' '.backup db/state.db'
+[[ $(sqlite3 db/state.db 'pragma integrity_check') == ok ]]
+[[ $(sqlite3 db/state.db 'select count(*) from kine') -gt 0 ]]
+
+cp -rL --preserve=mode,timestamps "$src/cred" "$src/tls" "$src/token" .
+# For scripts/restore-test.sh
+find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS

@@ -157,7 +157,23 @@ Inside the cluster use the service names instead of `um890`:
 `qdrant.data.svc.cluster.local:6333`, `neo4j.data.svc.cluster.local:7687`,
 `mlflow.observability.svc.cluster.local:5000`.
 
-## Not in this pack yet
+## Backups
 
-Backups (restic to the Pi's `/srv/backups`) come next, once the Pi has joined the cluster.
-Until then, Postgres data is not backed up.
+Every night, to a restic REST server on pi4 (`/srv/backups/restic`, append-only, Tailscale only):
+
+| Time | What | Runs on | Files |
+| --- | --- | --- | --- |
+| 03:10 | k3s state: `state.db`, `cred/`, `tls/`, `token` | um890, systemd timer | `ansible/k3s_state_backup.yml` |
+| 03:30 | `pg_dump` of every database | CronJob in `data` | `gitops/manifests/backup/` |
+| 03:50 | Uptime Kuma | pi4, systemd timer | `ansible/appliance.yml` |
+
+Each job has its own repo and passwords, and tells Uptime Kuma when it succeeds; Kuma alerts after 26 hours
+of silence. Passwords: `secrets/backup.sops.yaml` (CronJob) and `secrets/hosts/backup.sops.yaml` (everything
+else), both made once by `scripts/new-backup-secrets.sh`. Don't change a restic password there by hand: the
+old backups would no longer open.
+
+- Test a restore: `./scripts/restore-test.sh`
+- Once a month, remove old backups (keeps 7 daily, 4 weekly, 6 monthly) and verify the rest:
+  `ansible-playbook prune_backups.yml -K --check`, then without `--check`.
+
+Not backed up: MLflow artifacts (empty so far), Valkey, and Qdrant/Neo4j (parked). All backups are on one SSD.

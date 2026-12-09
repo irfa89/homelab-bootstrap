@@ -1,0 +1,81 @@
+# Remove old backups, on pi4 only: the REST server is append-only, so no backup job can delete anything.
+# Keeps 7 daily, 4 weekly and 6 monthly snapshots per repo, then reads back and verifies everything stored.
+#   Preview: ansible-playbook prune_backups.yml -K --check      (removes nothing, but does verify the data)
+#   Run:     ansible-playbook prune_backups.yml -K              (monthly, after patch.yml)
+# Read the preview first: a hacked machine could add bad snapshots to push out the good ones.
+# The restic passwords come from SOPS through stdin and are not stored on pi4 (except kuma's, for its own job).
+- name: Prune the backups
+  hosts: appliance
+  become: true
+  vars_files: [vars/backup.yml]
+  vars:
+    # As the server's user: files owned by root would be unreadable for the server.
+    prune_restic: runuser -u restic-rest-server -- restic --no-cache --retry-lock 10m -r {{ backup_data }}
+  tasks:
+    - name: Read the snapshots
+      ansible.builtin.command:
+        cmd: "{{ prune_restic }}/{{ item }} snapshots --json"
+        stdin: "{{ backup_secret[item ~ '-restic-password'] }}"
+      loop: "{{ backup_repos }}"
+      register: prune_snapshots
+      changed_when: false
+      check_mode: false
+      no_log: true
+      failed_when: false
+
+    # The asserts don't loop over the registered results: a failure would print them, passwords included.
+    - name: The repos could be read
+      ansible.builtin.assert:
+        that: prune_snapshots.results | map(attribute='rc') | max == 0
+        fail_msg: "Nothing removed. {{ prune_snapshots.results | map(attribute='stderr') | join(' ') }}"
+        quiet: true
+
+    # A snapshot dated in the future would count as the newest. One day of slack for time zones.
+    - name: Every repo has snapshots, and none from the future
+      ansible.builtin.assert:
+        that:
+          - prune_dates | length > 0
+          - prune_dates | max <= '%Y-%m-%d' | strftime(ansible_facts['date_time']['epoch'] | int + 86400)
+        fail_msg: "Nothing removed. Snapshot dates: {{ prune_dates }}"
+        quiet: true
+      vars:
+        prune_dates: >-
+          {{ prune_snapshots.results[prune_index].stdout | from_json | map(attribute='time')
+             | map('truncate', 10, true, '') | list }}
+      loop: "{{ backup_repos }}"
+      loop_control:
+        index_var: prune_index
+
+    - name: Remove old snapshots and their data
+      ansible.builtin.command:
+        cmd: >-
+          {{ prune_restic }}/{{ item }} forget --group-by host --keep-daily 7 --keep-weekly 4 --keep-monthly 6
+          --prune {{ '--dry-run' if ansible_check_mode else '' }}
+        stdin: "{{ backup_secret[item ~ '-restic-password'] }}"
+      loop: "{{ backup_repos }}"
+      register: prune_forget
+      changed_when: not ansible_check_mode and prune_forget.stdout is search('remove [0-9]+ snapshots')
+      check_mode: false
+      no_log: true
+      failed_when: false
+
+    - name: What is kept and removed
+      ansible.builtin.debug:
+        msg: "{{ prune_forget.results | map(attribute='stdout_lines') | flatten }}"
+
+    - name: Read back and verify all data
+      ansible.builtin.command:
+        cmd: "{{ prune_restic }}/{{ item }} check --read-data"
+        stdin: "{{ backup_secret[item ~ '-restic-password'] }}"
+      loop: "{{ backup_repos }}"
+      register: prune_check
+      changed_when: false
+      check_mode: false
+      no_log: true
+      failed_when: false
+
+    - name: Both worked
+      ansible.builtin.assert:
+        that: (prune_forget.results + prune_check.results) | map(attribute='rc') | max == 0
+        fail_msg: "{{ (prune_forget.results + prune_check.results) | map(attribute='stderr') | join(' ') }}"
+        success_msg: All data in all repos is readable and intact.

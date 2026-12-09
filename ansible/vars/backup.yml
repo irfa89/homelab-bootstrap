@@ -1,0 +1,9 @@
+# Shared by appliance.yml, k3s_state_backup.yml and prune_backups.yml. The lookups run on the Aurora.
+backup_mount: /srv/backups
+backup_data: /srv/backups/restic        # Garage can later go next to it
+backup_port: 8000
+# Not the name: on pi4 itself "pi4" is 127.0.1.1. And this repo is public, so the address is not written here.
+backup_address: "{{ lookup('ansible.builtin.pipe', 'tailscale ip -4 ' ~ groups['appliance'][0]) }}"
+backup_repos: [pg, k3s, kuma]           # one login and one restic password each
+backup_secret: >-
+  {{ (lookup('community.sops.sops', playbook_dir ~ '/../secrets/hosts/backup.sops.yaml') | from_yaml).stringData }}

@@ -1,0 +1,12 @@
+#!/bin/bash
+# Put a consistent copy of Uptime Kuma's data in the current directory (RAM, root only). Managed by Ansible.
+set -euo pipefail
+umask 077
+src=${1:-/var/lib/uptime-kuma}
+
+[[ -s $src/kuma.db ]]              # sqlite3 would create a missing database
+timeout 300 sqlite3 -bail "$src/kuma.db" '.timeout 10000' '.backup kuma.db'
+[[ $(sqlite3 kuma.db 'pragma integrity_check') == ok ]]
+[[ $(sqlite3 kuma.db 'select count(*) from monitor') -gt 0 ]]
+
+cp -rL --preserve=mode,timestamps "$src/db-config.json" "$src/upload" .
