@@ -9,7 +9,17 @@ repos:
         pass_filenames: false
         always_run: true
       - id: secrets-encrypted
-        name: everything in secrets/ is encrypted
+        name: secrets/ and Terraform creds are encrypted
         entry: scripts/check-encrypted.sh
         language: system
-        files: ^secrets/
+        files: ^(secrets/|terraform/.*\.env$)
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt -check -diff
+        language: system
+        files: \.(tf|tfvars)$
+      - id: terraform-validate
+        name: terraform validate
+        entry: scripts/terraform-validate.sh
+        language: system
+        files: ^terraform/.*(\.tf|\.hujson|\.terraform\.lock\.hcl)$

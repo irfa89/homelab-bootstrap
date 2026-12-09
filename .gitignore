@@ -12,3 +12,12 @@ __pycache__/
 # age private keys (SOPS)
 keys.txt
 *.agekey
+# SOPS-encrypted dotenv files are safe to commit (scripts/check-encrypted.sh verifies them)
+!terraform/**/creds.sops.env
+
+# Terraform: state and plans can hold secrets; the lock file IS committed
+terraform/**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan

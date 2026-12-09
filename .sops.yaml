@@ -5,3 +5,7 @@ creation_rules:
     # Only values are encrypted: names and labels stay readable in diffs.
     encrypted_regex: '^(data|stringData)$'
     age: age189cwy3upay73c8jypvs98948y8auytuhu8tf2kghy94tvld0v3xs9pceen
+  - path_regex: ^terraform/.+/creds\.sops\.env$
+    # Terraform provider credentials, as a dotenv file: every value is encrypted.
+    # Use: sops exec-env creds.sops.env 'terraform plan'
+    age: age189cwy3upay73c8jypvs98948y8auytuhu8tf2kghy94tvld0v3xs9pceen
