@@ -4,5 +4,7 @@
 - name: lab-container AppArmor profile on all k3s nodes
   hosts: k3s
   become: true
+  environment:
+    NEEDRESTART_MODE: l   # list only: installing a package must never restart k3s or other services
   roles:
     - apparmor_lab

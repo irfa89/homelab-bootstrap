@@ -37,6 +37,8 @@
   serial: 1
   any_errors_fatal: true          # a failure stops everything; that node stays cordoned
   become: true
+  environment:
+    NEEDRESTART_MODE: l   # list only: installing a package must never restart k3s or other services
   vars:
     force_reboot: false
   tasks:
@@ -116,6 +118,8 @@
   hosts: k3s_server
   any_errors_fatal: true
   become: true
+  environment:
+    NEEDRESTART_MODE: l   # list only: installing a package must never restart k3s or other services
   vars:
     force_reboot: false
   tasks:
