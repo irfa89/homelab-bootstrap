@@ -7,3 +7,8 @@
   ansible.builtin.systemd_service:
     name: systemd-logind
     state: reloaded
+
+# Stops what only graphical.target wants (the desktop). ssh, tailscaled and k3s are in multi-user.target.
+- name: Isolate multi-user.target
+  ansible.builtin.command: systemctl isolate multi-user.target   # noqa: command-instead-of-module
+  changed_when: true

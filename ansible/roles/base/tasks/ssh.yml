@@ -52,11 +52,12 @@
   when: not ansible_check_mode   # a preview has not written the file yet
 
 # ControlMaster=no + ControlPath=none: a real new login, not Ansible's open connection.
-# Use inventory_hostname here: with delegate_to, ansible_host/ansible_connection can be localhost's.
+# The LAN IP from facts, not ansible_host (with delegate_to that can be localhost's), and not the name:
+# a rebuilt machine is not on the tailnet yet. HostKeyAlias checks the key stored under the name.
 - name: A new SSH login works
   ansible.builtin.command: >-
-    ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10
-    {{ base_admin_user }}@{{ inventory_hostname }} hostname
+    timeout 20 ssh -o BatchMode=yes -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=10
+    -o HostKeyAlias={{ inventory_hostname }} {{ base_admin_user }}@{{ ansible_facts['default_ipv4']['address'] }} hostname
   delegate_to: localhost
   become: false
   register: base_login
