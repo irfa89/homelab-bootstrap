@@ -1,0 +1,50 @@
+# Reboot decision for patch.yml, read after apt (agents: while the node is drained).
+# Reboot if ANY of:
+#   - /var/run/reboot-required exists
+#   - needrestart -b reports NEEDRESTART-KSTA 2 or 3 (running kernel is not the newest)
+#   - needrestart -b reports any NEEDRESTART-SVC line (k3s is never restarted, see base role's
+#     90-lab-k3s.conf, so a service on old libraries is handled by a reboot)
+#   - -e force_reboot=true
+# NEEDRESTART-SESS (user sessions) is ignored. Without needrestart: reboot-required only.
+# Read-only: stat + "needrestart -b -r l" (batch, list only: restarts nothing).
+# Sets patch_reboot (bool) and patch_reboot_reasons (list).
+
+- name: Reboot required?
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: reboot_required
+
+- name: Is needrestart installed?
+  ansible.builtin.stat:
+    path: /usr/sbin/needrestart
+  register: needrestart_bin
+
+- name: Needrestart batch report (list only)
+  ansible.builtin.command: needrestart -b -r l
+  register: needrestart_out
+  changed_when: false
+  check_mode: false
+  when: needrestart_bin.stat.exists
+
+- name: Reboot decision
+  ansible.builtin.set_fact:
+    patch_reboot_reasons: >-
+      {{ (['reboot-required'] if reboot_required.stat.exists else [])
+         + (['kernel KSTA ' ~ nr_ksta] if nr_ksta in ['2', '3'] else [])
+         + (nr_svcs | map('regex_replace', '^', 'service ') | list)
+         + (['force_reboot'] if force_reboot | bool else []) }}
+  vars:
+    nr_lines: "{{ needrestart_out.stdout_lines | default([]) }}"
+    nr_ksta: "{{ nr_lines | select('match', '^NEEDRESTART-KSTA:') | map('regex_replace', '^NEEDRESTART-KSTA:\\s*', '') | first | default('') }}"
+    nr_svcs: "{{ nr_lines | select('match', '^NEEDRESTART-SVC:') | map('regex_replace', '^NEEDRESTART-SVC:\\s*', '') | list }}"
+
+- name: Set patch_reboot
+  ansible.builtin.set_fact:
+    patch_reboot: "{{ patch_reboot_reasons | length > 0 }}"
+
+- name: Would reboot?
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} would reboot: {{ 'yes' if patch_reboot else 'no' }}
+      — {{ patch_reboot_reasons | join(', ') if patch_reboot else 'nothing requires it' }}
+      {{ '' if needrestart_bin.stat.exists else '(no needrestart: reboot-required only)' }}
