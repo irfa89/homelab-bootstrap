@@ -28,32 +28,49 @@ configures the machines. This repo is **public**.
 - Try a new role on inspiron first, then pi4, then um890.
 - Don't commit or push until the user says so.
 - Don't `kubectl edit/apply` what Argo CD manages; change Git instead.
+- Live status is the project doc `lab/17-execution-plan.md` (not in this repo). End each session
+  with a short "For doc 17" note for the user.
+
+## SSH
+
+- `ansible/roles/base/files/authorized_keys` is the pinned list: aurora and irfa89-windows. A key
+  added on GitHub does not grant access.
+- Never use `ssh-import-id` on the nodes. The old scripts in `~/code/lab` still do, so re-run
+  `base.yml` after them.
+- Root login is off everywhere.
 
 ## Ansible
 
 - Run from `ansible/`, so that `ansible.cfg` is picked up.
 - Keep `become_exe = sudo.ws`: Ubuntu 26.04's default sudo is sudo-rs, whose password prompt
   Ansible doesn't recognise.
+- `-K` sends one sudo password to all hosts.
 - Reboots go through `patch.yml` (drains agents, um890 last). Nothing else may reboot a node.
-- SSH keys are pinned in `ansible/roles/base/files/authorized_keys`. Don't use
-  `ssh-import-id gh:`. The scripts in `~/code/lab` still do, so re-run the base role after them.
+  Never run it unless `check-lab.sh` shows `0 FAIL`.
+- needrestart must never restart k3s: keep `90-lab-k3s.conf` (base role), and set
+  `NEEDRESTART_MODE: l` on tasks that install packages.
+- Tasks delegated to localhost must use `inventory_hostname`, not `ansible_host` or
+  `ansible_connection`: those can be localhost's.
 
-## kubectl
+## kubectl and Uptime Kuma
 
-Pinned to `K8S_VERSION` in `~/code/lab/aurora-setup.sh`, which must equal the k3s version on
-um890. Bump both together; don't install kubectl from snap or apt.
+kubectl talks to `https://um890:6443` over Tailscale. Kuma is `http://um890:3001`.
+
+kubectl is pinned to `K8S_VERSION` in `~/code/lab/aurora-setup.sh`, which must equal the k3s
+version on um890. Bump both together; don't install kubectl from snap or apt.
 
 ## Secrets
 
-- Secrets are SOPS-encrypted in `secrets/*.sops.yaml`. Keep them out of `gitops/`: Argo CD would
-  apply the ciphertext.
-- Never print, `cat`, or commit `~/.config/sops/age/keys.txt`, `~/.lab-secrets.env` or
-  `apps/rag-starter/.env`, and never print `sops decrypt` output.
-- Never print or commit a `postgresql://` connection string (they contain passwords). That includes
-  output from `kubectl get secret -o yaml`, `kubectl exec ... env` and logs.
+- SOPS + age only: `secrets/*.sops.yaml`. `~/.lab-secrets.env` and `make-secrets.sh` are gone.
+- Keep the encrypted files out of `gitops/`: Argo CD would apply the ciphertext.
+- Never print, `cat`, or commit `~/.config/sops/age/keys.txt` or `apps/rag-starter/.env`, and never
+  print `sops decrypt` output.
+- Never print or commit a Kuma push URL or a `postgresql://` string (they contain a token or
+  password). That includes output from `kubectl get secret -o yaml`, `kubectl exec ... env` and logs.
 - `secrets/hosts/` is for Ansible only (backup passwords). Never load it into the cluster.
-- `scripts/apply-secrets.sh` loads them into the cluster (the user runs it; preview with `--check`).
-  Don't use `kubectl diff` on Secrets. `--check` and `check-lab.sh` output is safe to show.
+- To change a secret: `sops <file>` → `scripts/apply-secrets.sh --check` → `scripts/apply-secrets.sh`
+  (the user runs it) → restart whatever uses the secret → commit.
+- Don't use `kubectl diff` on Secrets. `--check` and `check-lab.sh` output is safe to show.
 
 ## Backups
 
