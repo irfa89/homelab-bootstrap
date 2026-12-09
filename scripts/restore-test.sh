@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# restore-test.sh [k3s] [pg] — prove that the newest backups can be restored. Run on the Aurora; both by default.
+# restore-test.sh [k3s] [kuma] [pg] — prove that the newest backups can be restored. Run on the Aurora; all by default.
 #   k3s  restores the state files to a temporary folder in RAM and checks them. Works without the cluster.
+#   kuma restores Uptime Kuma's data to the same folder and checks the database. Works without the cluster.
 #   pg   restores app and litellm into new databases restore_test_*, compares them with the live ones,
 #        and drops them again. Never writes to a live database.
 # Uses only pi4 and the passwords in SOPS. Prints no secret values. Exits 1 if a check fails.
@@ -12,8 +13,8 @@ ok()  { echo "OK    $*"; }
 
 cd "$(dirname "$0")/.."
 for t in restic sops tailscale python3; do command -v "$t" >/dev/null || die "$t not found"; done
-(( $# )) || set -- k3s pg
-for what in "$@"; do [[ $what == k3s || $what == pg ]] || die "usage: restore-test.sh [k3s] [pg]"; done
+(( $# )) || set -- k3s kuma pg
+for what in "$@"; do [[ $what =~ ^(k3s|kuma|pg)$ ]] || die "usage: restore-test.sh [k3s] [kuma] [pg]"; done
 
 tmp=$(mktemp -d /dev/shm/restore-test.XXXXXX)
 created=()
@@ -58,6 +59,22 @@ print(f"      {rows} rows; k3s keeps its own copy of the certificates in state.d
 sys.exit(not (healthy and rows))
 PY
   ok "state.db is intact"
+}
+
+test_kuma() {
+  echo "== Uptime Kuma"
+  use_repo kuma
+  restic --no-cache restore latest --target "$tmp/kuma" >/dev/null
+  [[ -s $tmp/kuma/kuma.db ]] || die "kuma.db is missing or empty"
+  python3 -I - "$tmp/kuma/kuma.db" <<'PY' || die "kuma.db is damaged or has no monitors"
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+one = lambda q: db.execute(q).fetchone()[0]
+healthy, monitors = one("pragma integrity_check") == "ok", one("select count(*) from monitor where type != 'group'")
+print(f"      {monitors} monitors")
+sys.exit(not (healthy and monitors))
+PY
+  ok "kuma.db is intact"
 }
 
 # One line per table: name|rows
