@@ -57,15 +57,17 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 ---
 # Tailscale Kubernetes operator + its ProxyGroup proxies (Phase 2 W1, doc 17 steps 3-6).
-# enforce baseline: the operator pod itself meets restricted (see gitops/apps/tailscale-operator.yaml);
-# warn/audit restricted shows what the proxies (step 4) would need. If the ProxyGroup pods are
-# refused under baseline, decide in step 4 (ProxyClass settings) - never loosen this by default.
+# enforce PRIVILEGED - decided 2026-12-10 (step 4, option A): the ProxyGroup proxies run Tailscale's
+# stock template, whose init container (sysctler) and main container (TUN device) are privileged.
+# Alternatives rejected: TUN device plugin (adds its own privileged DaemonSet) and TS_USERSPACE
+# (Tailscale: not recommended, may break). Only this namespace; warn/audit restricted keep it visible.
+# The operator pod itself still meets restricted (gitops/apps/tailscale-operator.yaml).
 apiVersion: v1
 kind: Namespace
 metadata:
   name: tailscale
   labels:
-    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce: privileged
     pod-security.kubernetes.io/enforce-version: latest
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: latest

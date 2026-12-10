@@ -1,0 +1,35 @@
+# Tailscale ingress proxies (Phase 2 W1 step 4). The operator turns every Ingress with
+# ingressClassName tailscale + annotation tailscale.com/proxy-group: ingress into a
+# Tailscale Service (tag:lab-ui) that these proxies advertise (autoApprovers in the policy).
+#
+# Privileged pods: Tailscale's stock proxy template (see namespaces.yaml, option A).
+# Placement: both replicas on um890 (lab/tier main) - survives a pod restart, not a node loss.
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: lab-proxies
+spec:
+  statefulSet:
+    pod:
+      priorityClassName: lab-critical
+      nodeSelector:
+        kubernetes.io/os: linux
+        lab/tier: main
+      tailscaleContainer:
+        resources:
+          requests: {memory: 64Mi, cpu: 20m}
+          limits: {memory: 256Mi}
+      tailscaleInitContainer:
+        resources:
+          requests: {memory: 16Mi}
+          limits: {memory: 64Mi}
+---
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: ingress
+spec:
+  type: ingress
+  replicas: 2
+  tags: ["tag:k8s"]           # proxy devices; access to the UIs is granted on tag:lab-ui, never on tag:k8s
+  proxyClass: lab-proxies

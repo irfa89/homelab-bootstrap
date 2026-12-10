@@ -77,3 +77,23 @@ spec:
   ports:
     - port: 5000
       targetPort: 5000
+---
+# Tailscale Service (Phase 2 W1 step 4): https://mlflow.tail5d6999.ts.net, served by the
+# ProxyGroup "ingress" (gitops/manifests/tailscale). Access: tag:lab-ui:443 grant
+# (laptop + Aurora only). The LoadBalancer above stays until step 6 closes the LAN ports.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mlflow
+  namespace: observability
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/tags: tag:lab-ui
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: mlflow
+      port: {number: 5000}
+  tls:
+    - hosts: [mlflow]
