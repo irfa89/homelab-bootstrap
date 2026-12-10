@@ -1,4 +1,4 @@
-# LiteLLM gateway at http://um890:4000 (admin UI: /ui, user admin, password = master key).
+# LiteLLM gateway at https://litellm.tail5d6999.ts.net (in-cluster litellm.models.svc.cluster.local:4000; admin UI: /ui, user admin, password = master key).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -59,14 +59,13 @@ kind: Service
 metadata:
   name: litellm
 spec:
-  type: LoadBalancer
+  type: ClusterIP   # LAN port closed in Phase 2 W1 step 6c; clients use the Ingress below
   selector: {app: litellm}
   ports:
     - port: 4000
       targetPort: 4000
 ---
 # Tailscale Service (Phase 2 W1 step 5): https://litellm.tail5d6999.ts.net (tag:lab-ui:443).
-# The LoadBalancer above stays until step 6.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

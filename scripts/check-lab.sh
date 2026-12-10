@@ -10,6 +10,8 @@ VALKEY_PASSWORD=$(secret_value data valkey password) && LITELLM_MASTER_KEY=$(sec
   || { echo "Cannot read the lab secrets — is the cluster up? If so: ./scripts/apply-secrets.sh"; exit 1; }
 
 HOST=${LAB_HOST:-um890}
+TS=tail5d6999.ts.net   # UIs behind the Tailscale operator (Phase 2 W1): https://<name>.$TS
+LITELLM=https://litellm.$TS
 pass=0; fail=0
 ok()  { printf '  \033[32mOK\033[0m   %s\n' "$1"; pass=$((pass+1)); }
 bad() { printf '  \033[31mFAIL\033[0m %s  -> %s\n' "$1" "$2"; fail=$((fail+1)); }
@@ -85,17 +87,29 @@ check "Valkey" "kubectl -n data logs deploy/valkey" \
 echo "Models"
 K="Authorization: Bearer $LITELLM_MASTER_KEY"
 check "LiteLLM lists models" "kubectl -n models logs deploy/litellm" \
-  bash -c "curl -fsS -m 10 http://$HOST:4000/v1/models -H '$K' | grep -q local-chat"
+  bash -c "curl -fsS -m 10 $LITELLM/v1/models -H '$K' | grep -q local-chat"
 check "embed returns 768 numbers" "kubectl -n models logs deploy/ollama-embed" \
-  bash -c "curl -fsS -m 60 http://$HOST:4000/v1/embeddings -H '$K' -H 'Content-Type: application/json' -d '{\"model\":\"embed\",\"input\":\"hello\"}' | jq -e '.data[0].embedding | length == 768'"
+  bash -c "curl -fsS -m 60 $LITELLM/v1/embeddings -H '$K' -H 'Content-Type: application/json' -d '{\"model\":\"embed\",\"input\":\"hello\"}' | jq -e '.data[0].embedding | length == 768'"
 check "local-chat answers (Aurora GPU)" "is 'ollama pull qwen3:8b' done on the Aurora?" \
-  bash -c "curl -fsS -m 150 http://$HOST:4000/v1/chat/completions -H '$K' -H 'Content-Type: application/json' -d '{\"model\":\"local-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi in three words\"}]}' | jq -e '.choices[0].message.content'"
+  bash -c "curl -fsS -m 150 $LITELLM/v1/chat/completions -H '$K' -H 'Content-Type: application/json' -d '{\"model\":\"local-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi in three words\"}]}' | jq -e '.choices[0].message.content'"
 
 echo "Observability"
-check "MLflow" "kubectl -n observability logs deploy/mlflow (first start takes 1-2 min)" \
-  curl -fsS -m 5 "http://$HOST:5000/health"
-check "Uptime Kuma (needs pi4 joined)" "kubectl -n observability get pods -o wide" \
-  curl -fsS -m 5 -o /dev/null "http://$HOST:3001"
+check "MLflow (https://mlflow.$TS)" "kubectl -n observability logs deploy/mlflow (first start takes 1-2 min)" \
+  curl -fsS -m 10 "https://mlflow.$TS/health"
+check "Uptime Kuma (https://kuma.$TS)" "kubectl -n observability get pods -o wide" \
+  curl -fsS -m 10 -o /dev/null "https://kuma.$TS"
+check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kubectl -n tailscale get pods" \
+  curl -fsS -m 10 -o /dev/null "https://argocd.$TS/healthz"
+
+echo "LAN exposure (negative)"
+# Phase 2 W1 step 6c: the UIs are ClusterIP; no node may answer on their old LAN ports.
+LAN_IPS=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{end}' 2>/dev/null)
+for port in 3001 4000 5000 8443; do
+  check "port $port closed on every node's LAN IP ($LAN_IPS)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
+    bash -c "[ -n '$LAN_IPS' ] && for ip in $LAN_IPS; do ! timeout 3 bash -c \"</dev/tcp/\$ip/$port\" 2>/dev/null || exit 1; done"
+done
+check "no LoadBalancer Service except Traefik" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
+  bash -c "[ -z \"\$(kubectl get svc -A --field-selector spec.type=LoadBalancer --no-headers | awk '\$2 != \"traefik\"')\" ]"
 
 echo "Backups"
 BACKUP_IP=$(tailscale ip -4 pi4 2>/dev/null)

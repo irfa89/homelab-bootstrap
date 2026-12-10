@@ -8,14 +8,14 @@ the age key that opens them is on the Aurora and in Bitwarden, never in Git or t
 
 | Service | Address (LAN + Tailscale) | What it's for |
 | --- | --- | --- |
-| Argo CD | https://um890:8443 | Deploys everything from this repo |
+| Argo CD | https://argocd.tail5d6999.ts.net | Deploys everything from this repo |
 | Postgres 18 + pgvector | um890:5432 (db `app`) | App data and RAG vectors |
 | Valkey | um890:6379 | Cache, queues, LangGraph checkpoints |
 | Qdrant | http://um890:6333 | Vector database |
 | Neo4j | http://um890:7474, bolt://um890:7687 | Knowledge graphs / GraphRAG |
-| LiteLLM | http://um890:4000/v1 | One address for all models: `local-chat`, `cloud-chat`, `embed` |
-| MLflow | http://um890:5000 | Traces of every AI call, experiments |
-| Uptime Kuma | http://um890:3001 | Alerts when something is down (runs on the Pi) |
+| LiteLLM | https://litellm.tail5d6999.ts.net/v1 | One address for all models: `local-chat`, `cloud-chat`, `embed` |
+| MLflow | https://mlflow.tail5d6999.ts.net | Traces of every AI call, experiments |
+| Uptime Kuma | https://kuma.tail5d6999.ts.net | Alerts when something is down (runs on the Pi) |
 | ~~rag-starter~~ | parked 2026-12-07 | Demo app; code in `apps/rag-starter/`, manifests in `gitops/optional/` |
 
 Chat models run on the GPUs (Aurora `192.168.68.204`, laptop `100.83.96.0`); embeddings run on
@@ -73,7 +73,7 @@ kubectl -n argocd get pods -w          # wait until all are Running, then Ctrl-C
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
 ```
 
-Open https://um890:8443, accept the certificate warning, sign in as `admin` with that password,
+Open https://argocd.tail5d6999.ts.net, sign in as `admin` with that password,
 then User Info -> Update Password (save it). Then remove the first password:
 `kubectl -n argocd delete secret argocd-initial-admin-secret`.
 
@@ -108,7 +108,7 @@ uv run uvicorn app.main:app --reload --port 8000     # local run, uses .env -> u
 ```
 
 Open http://localhost:8000/docs (VS Code forwards the port), try `/ingest` then `/ask`, and see the
-trace in MLflow (http://um890:5000 -> experiment rag-starter -> Traces).
+trace in MLflow (https://mlflow.tail5d6999.ts.net -> experiment rag-starter -> Traces).
 
 Ship it: commit and push any change under `apps/rag-starter/`. GitHub Actions tests it, builds
 `ghcr.io/irfa89/rag-starter`, and updates the tag in `gitops/manifests/rag-starter/`. Argo CD
@@ -141,8 +141,8 @@ rag-starter -> Package settings -> Change visibility -> Public. Then `git pull` 
 
 ```python
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-llm = ChatOpenAI(model="local-chat", base_url="http://um890:4000/v1", api_key=KEY)
-emb = OpenAIEmbeddings(model="embed", base_url="http://um890:4000/v1", api_key=KEY,
+llm = ChatOpenAI(model="local-chat", base_url="https://litellm.tail5d6999.ts.net/v1", api_key=KEY)
+emb = OpenAIEmbeddings(model="embed", base_url="https://litellm.tail5d6999.ts.net/v1", api_key=KEY,
                        check_embedding_ctx_length=False)
 
 from langchain_neo4j import Neo4jGraph

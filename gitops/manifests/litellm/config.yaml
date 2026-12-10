@@ -1,4 +1,4 @@
-# LiteLLM: one OpenAI-compatible address (http://um890:4000/v1) for every model.
+# LiteLLM: one OpenAI-compatible address (https://litellm.tail5d6999.ts.net/v1) for every model.
 # Your apps only ever use these three names: local-chat, cloud-chat, embed.
 #
 # To change the chat model: `ollama pull <tag>` on the Aurora (and laptop), edit the two

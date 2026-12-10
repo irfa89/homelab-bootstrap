@@ -1,4 +1,4 @@
-# MLflow 3 at http://um890:5000: traces for every LangChain/LangGraph call, plus experiments.
+# MLflow 3 at https://mlflow.tail5d6999.ts.net (in-cluster: mlflow.observability.svc.cluster.local:5000): traces for every LangChain/LangGraph call, plus experiments.
 # Run data in Postgres (database mlflow); artifacts on a volume on the UM890.
 # The first start takes 1-2 minutes (it installs the Postgres driver).
 # allowed-hosts "*" is fine here: the service is only reachable on your LAN and tailnet.
@@ -72,7 +72,7 @@ metadata:
   name: mlflow
   namespace: observability
 spec:
-  type: LoadBalancer
+  type: ClusterIP   # LAN port closed in Phase 2 W1 step 6c; UI only via the Ingress below
   selector: {app: mlflow}
   ports:
     - port: 5000
@@ -80,7 +80,7 @@ spec:
 ---
 # Tailscale Service (Phase 2 W1 step 4): https://mlflow.tail5d6999.ts.net, served by the
 # ProxyGroup "ingress" (gitops/manifests/tailscale). Access: tag:lab-ui:443 grant
-# (laptop + Aurora only). The LoadBalancer above stays until step 6 closes the LAN ports.
+# (laptop + Aurora only).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

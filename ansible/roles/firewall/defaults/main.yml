@@ -18,7 +18,8 @@ firewall_pod_checks:
   - {from: inspiron, to: pi4, namespace: observability, label: app=uptime-kuma, port: 3001}
   - {from: um890, to: pi4, namespace: observability, label: app=uptime-kuma, port: 3001}
 
-# NOT filtered here: LoadBalancer and NodePort services (Traefik, LiteLLM, MLflow, Kuma, Argo CD).
+# NOT filtered here: LoadBalancer and NodePort services. Since Phase 2 W1 step 6c only Traefik (80/443) is left;
+# the UIs are ClusterIP behind the Tailscale operator.
 # kube-proxy forwards those to pods, so they never reach the INPUT chain that these rules control.
 # Close one by changing its Service in gitops/.
 #

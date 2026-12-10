@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql://app:app@localhost:5432/app"
-    litellm_base_url: str = "http://um890:4000/v1"
+    litellm_base_url: str = "https://litellm.tail5d6999.ts.net/v1"
     litellm_api_key: str = "sk-not-set"
     chat_model: str = "local-chat"
     embed_model: str = "embed"

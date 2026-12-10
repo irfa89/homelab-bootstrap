@@ -1,4 +1,4 @@
-# Uptime Kuma on the Pi 4 at http://um890:3001 (any node's IP works).
+# Uptime Kuma on the Pi 4 at https://kuma.tail5d6999.ts.net (in-cluster: uptime-kuma.observability.svc.cluster.local:3001).
 # Data lives on the Pi's SSD in /var/lib/uptime-kuma (hostPath: local-path can't run on the tainted Pi).
 apiVersion: apps/v1
 kind: Deployment
@@ -50,14 +50,14 @@ metadata:
   name: uptime-kuma
   namespace: observability
 spec:
-  type: LoadBalancer
+  type: ClusterIP   # LAN port closed in Phase 2 W1 step 6c; UI + push URLs via the Ingress below
   selector: {app: uptime-kuma}
   ports:
     - port: 3001
       targetPort: 3001
 ---
 # Tailscale Service (Phase 2 W1 step 5): https://kuma.tail5d6999.ts.net (tag:lab-ui:443).
-# The LoadBalancer above stays until step 6. WebSockets pass through tailscale serve.
+# WebSockets pass through tailscale serve.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

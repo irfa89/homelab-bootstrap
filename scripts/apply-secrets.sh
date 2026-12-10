@@ -82,9 +82,9 @@ if $ALL; then
     def val($ns; $name; $key): map(select(.metadata.namespace == $ns and .metadata.name == $name))[0].data[$key]
       // error("\($ns)/\($name) has no \($key)") | @base64d;
     "DATABASE_URL=postgresql://app:\(val("data"; "pg-app"; "password"))@localhost:5432/app",
-    "LITELLM_BASE_URL=http://um890:4000/v1",
+    "LITELLM_BASE_URL=https://litellm.tail5d6999.ts.net/v1",
     "LITELLM_API_KEY=\(val("models"; "litellm-env"; "LITELLM_MASTER_KEY"))",
-    "MLFLOW_TRACKING_URI=http://um890:5000"' <<<"$desired")
+    "MLFLOW_TRACKING_URI=https://mlflow.tail5d6999.ts.net"' <<<"$desired")
   # A new file under umask 077 is mode 600 from the start; an old one would keep its mode.
   rm -f "$APP_ENV"
   (umask 077; printf '%s\n' "$app_env" > "$APP_ENV")

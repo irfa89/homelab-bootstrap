@@ -54,7 +54,8 @@ configures the machines. This repo is **public**.
 
 ## kubectl and Uptime Kuma
 
-kubectl talks to `https://um890:6443` over Tailscale. Kuma is `http://um890:3001`.
+kubectl talks to `https://um890:6443` over Tailscale. UIs (laptop + Aurora only, `tag:lab-ui:443`):
+`https://{kuma,mlflow,litellm,argocd}.tail5d6999.ts.net`. Nothing but SSH and Traefik listens on the LAN.
 
 kubectl is pinned to `K8S_VERSION` in `~/code/lab/aurora-setup.sh`, which must equal the k3s
 version on um890. Bump both together; don't install kubectl from snap or apt.
