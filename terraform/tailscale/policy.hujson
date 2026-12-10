@@ -8,6 +8,9 @@
 	// Who may put which tag on a device. tag:lab-automation is the trust credential that joins new
 	// nodes (Step 4); it may only hand out the node tags, never its own.
 	"tagOwners": {
+		"tag:k8s-operator": ["autogroup:admin"],
+		"tag:k8s":          ["tag:k8s-operator"],
+		"tag:lab-ui":       ["tag:k8s-operator"],
 		"tag:lab-server":     ["autogroup:admin", "tag:lab-automation"], // um890
 		"tag:lab-node":       ["autogroup:admin", "tag:lab-automation"], // inspiron
 		"tag:lab-backup":     ["autogroup:admin", "tag:lab-automation"], // pi4
@@ -15,7 +18,11 @@
 		"tag:lab-automation": ["autogroup:admin"],
 	},
 
+	"autoApprovers": {"services": {"tag:lab-ui": ["tag:k8s"]}},
+
 	"grants": [
+		{"src": ["autogroup:member"], "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
+		{"src": ["tag:dev"],          "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
 		// You, on your own devices (the laptop): the whole lab.
 		{"src": ["autogroup:member"], "dst": ["tag:lab-server", "tag:lab-node", "tag:lab-backup", "tag:dev"], "ip": ["*"]},
 		// Aurora (control node): the whole lab. It holds root on every node already, so port limits would
@@ -35,6 +42,12 @@
 
 	// Checked by Tailscale on every save: a policy that breaks one of these is refused.
 	"tests": [
+		{"src": "irfa89@github",    "accept": ["tag:lab-ui:443"]},
+		{"src": "tag:dev",          "accept": ["tag:lab-ui:443"], "deny": ["tag:lab-ui:80"]},
+		{"src": "tag:lab-node",     "deny":   ["tag:lab-ui:443"]},
+		{"src": "tag:lab-backup",   "deny":   ["tag:lab-ui:443"]},
+		{"src": "tag:k8s",          "deny":   ["tag:lab-server:22", "tag:lab-server:6443", "tag:lab-backup:8000", "tag:dev:11434", "tag:dev:22"]},
+		{"src": "tag:k8s-operator", "deny":   ["tag:lab-server:22", "tag:lab-backup:8000", "tag:dev:22"]},
 		// Aurora (control node): SSH/Ansible, Kubernetes API, its second backup copy.
 		{"src": "tag:dev", "accept": ["tag:lab-server:22", "tag:lab-node:22", "tag:lab-backup:22", "tag:lab-server:6443", "tag:lab-backup:8000"]},
 		// um890: nightly k3s + Postgres backups to the REST server on pi4.
