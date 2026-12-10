@@ -23,6 +23,9 @@
 	"grants": [
 		{"src": ["autogroup:member"], "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
 		{"src": ["tag:dev"],          "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
+		// um890 (k3s backup job) and pi4 (Kuma backup job): heartbeats to https://kuma.tail5d6999.ts.net
+		// (Phase 2 W1 step 6a). Replaces the old pi4 → um890:3001 grant once step 6d removes it.
+		{"src": ["tag:lab-server", "tag:lab-backup"], "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
 		// You, on your own devices (the laptop): the whole lab.
 		{"src": ["autogroup:member"], "dst": ["tag:lab-server", "tag:lab-node", "tag:lab-backup", "tag:dev"], "ip": ["*"]},
 		// Aurora (control node): the whole lab. It holds root on every node already, so port limits would
@@ -45,7 +48,8 @@
 		{"src": "irfa89@github",    "accept": ["tag:lab-ui:443"]},
 		{"src": "tag:dev",          "accept": ["tag:lab-ui:443"], "deny": ["tag:lab-ui:80"]},
 		{"src": "tag:lab-node",     "deny":   ["tag:lab-ui:443"]},
-		{"src": "tag:lab-backup",   "deny":   ["tag:lab-ui:443"]},
+		{"src": "tag:lab-backup",   "accept": ["tag:lab-ui:443"], "deny": ["tag:lab-ui:80"]},
+		{"src": "tag:lab-server",   "accept": ["tag:lab-ui:443"], "deny": ["tag:lab-ui:80"]},
 		{"src": "tag:k8s",          "deny":   ["tag:lab-server:22", "tag:lab-server:6443", "tag:lab-backup:8000", "tag:dev:11434", "tag:dev:22"]},
 		{"src": "tag:k8s-operator", "deny":   ["tag:lab-server:22", "tag:lab-backup:8000", "tag:dev:22"]},
 		// Aurora (control node): SSH/Ansible, Kubernetes API, its second backup copy.
