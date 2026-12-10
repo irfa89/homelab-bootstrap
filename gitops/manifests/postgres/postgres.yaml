@@ -65,6 +65,12 @@ spec:
         inRoles: [pg_read_all_data]
         passwordSecret:
           name: pg-backup
+      # Terraform remote state (terraform/*, doc 17 #5 Step 2): owns only the database "terraform".
+      - name: terraform
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pg-terraform
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
@@ -90,6 +96,21 @@ metadata:
 spec:
   name: mlflow
   owner: mlflow
+  cluster:
+    name: pg
+  databaseReclaimPolicy: retain
+---
+# Terraform state, one schema per stack (tailscale, github). Dumped nightly by pg-backup like every database.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: terraform
+  namespace: data
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  name: terraform
+  owner: terraform
   cluster:
     name: pg
   databaseReclaimPolicy: retain
