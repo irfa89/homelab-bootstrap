@@ -1,7 +1,7 @@
 # Argo CD, installed by k3s's built-in Helm controller.
 #   kubectl apply -f gitops/bootstrap/argocd.yaml
 # UI: https://argocd.tail5d6999.ts.net (Tailscale Ingress, gitops/manifests/tailscale/argocd-ingress.yaml).
-# Fallback: kubectl -n argocd port-forward svc/argocd-server 8443:443  ->  https://localhost:8443
+# Fallback: kubectl -n argocd port-forward svc/argocd-server 8443:8443  ->  https://localhost:8443
 # Upgrade later: change "version" below and apply this file again.
 apiVersion: helm.cattle.io/v1
 kind: HelmChart

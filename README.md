@@ -6,7 +6,7 @@ the age key that opens them is on the Aurora and in Bitwarden, never in Git or t
 
 ## What you get
 
-| Service | Address (LAN + Tailscale) | What it's for |
+| Service | Address | What it's for |
 | --- | --- | --- |
 | Argo CD | https://argocd.tail5d6999.ts.net | Deploys everything from this repo |
 | Postgres 18 + pgvector | um890:5432 (db `app`) | App data and RAG vectors |
