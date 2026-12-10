@@ -43,6 +43,9 @@ spec:
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}
+          extraEnv:
+            - name: HOME                       # tsnet creates $HOME/.config; uid 65532 has HOME=/ (not writable)
+              value: /tmp
         proxyConfig:
           defaultTags: "tag:k8s"               # ProxyGroup devices; the UIs get tag:lab-ui per Ingress
         apiServerProxyConfig:
