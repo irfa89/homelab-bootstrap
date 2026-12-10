@@ -1,0 +1,21 @@
+# Tailscale Service (Phase 2 W1 step 5): https://argocd.tail5d6999.ts.net (tag:lab-ui:443).
+# Lives here because Argo CD itself is installed by gitops/bootstrap/argocd.yaml (k3s HelmChart),
+# not by an Argo app. The backend port is referenced by NAME "https": the operator then proxies
+# with https+insecure:// to argocd-server's self-signed certificate - no server.insecure needed.
+# Fallback if this ever breaks: kubectl -n argocd port-forward svc/argocd-server 8443:443
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/tags: tag:lab-ui
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: argocd-server
+      port: {name: https}
+  tls:
+    - hosts: [argocd]

@@ -64,3 +64,21 @@ spec:
   ports:
     - port: 4000
       targetPort: 4000
+---
+# Tailscale Service (Phase 2 W1 step 5): https://litellm.tail5d6999.ts.net (tag:lab-ui:443).
+# The LoadBalancer above stays until step 6.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: litellm
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/tags: tag:lab-ui
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: litellm
+      port: {number: 4000}
+  tls:
+    - hosts: [litellm]
