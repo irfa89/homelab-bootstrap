@@ -2,6 +2,7 @@
   ansible.builtin.apt:
     name: [restic, sqlite3, curl]
     state: present
+    install_recommends: false   # restic recommends pull fonts and JS docs; only takes effect on a fresh install
     update_cache: true
     cache_valid_time: 86400
   environment:

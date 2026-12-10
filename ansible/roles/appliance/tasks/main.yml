@@ -8,6 +8,7 @@
   ansible.builtin.apt:
     name: restic-rest-server
     state: present
+    install_recommends: false
     update_cache: true
     cache_valid_time: 86400
   environment:

@@ -3,12 +3,16 @@
 # Reads from pi4 over Tailscale (append-only server allows reads); writes ~/backups/restic/<job>.
 # Usage: scripts/aurora-backup-copy.sh [k3s|pg|kuma ...]   (default: all three)
 # Secrets come from SOPS into env vars only — never printed, never in ps args, never on disk.
+# After a full run (all three jobs) it sends a heartbeat to the Kuma push monitor "aurora-copy"
+# (group backup, 8-day heartbeat because the Aurora is often off). Token: aurora-copy-push-token
+# in secrets/hosts/backup.sops.yaml. A partial run (named jobs) sends none.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ADDRESS=100.104.110.45              # pi4 Tailscale IP (REST server listens only here)
 DEST_ROOT="${HOME}/backups/restic"
-JOBS=("$@"); [[ ${#JOBS[@]} -eq 0 ]] && JOBS=(k3s pg kuma)
+KUMA_URL=http://um890:3001        # Kuma (runs on pi4, published on um890); reached over the tailnet
+JOBS=("$@"); FULL=0; [[ ${#JOBS[@]} -eq 0 ]] && JOBS=(k3s pg kuma) && FULL=1
 
 secret() { sops decrypt --extract "[\"stringData\"][\"$1\"]" secrets/hosts/backup.sops.yaml; }
 
@@ -42,3 +46,19 @@ for job in "${JOBS[@]}"; do
         RESTIC_FROM_PASSWORD RESTIC_PASSWORD RESTIC_REPOSITORY
 done
 echo "OK: ${JOBS[*]} copied to ${DEST_ROOT}"
+
+# Heartbeat. The copy itself succeeded, so a failed push only warns; Kuma alerts if pushes stop arriving.
+if (( FULL )); then
+  if token=$(secret aurora-copy-push-token 2>/dev/null) && [[ -n $token ]]; then
+    # Through stdin (curl -K -), so the token is not in ps.
+    if curl -fsS -m 20 --retry 5 --retry-all-errors -o /dev/null -K - \
+         <<<"url = \"${KUMA_URL}/api/push/${token}?status=up&msg=OK\""; then
+      echo "   Kuma heartbeat sent"
+    else
+      echo "   WARN: Kuma heartbeat failed (copy is fine)" >&2
+    fi
+    unset token
+  else
+    echo "   WARN: no aurora-copy-push-token in secrets/hosts/backup.sops.yaml — no heartbeat" >&2
+  fi
+fi
