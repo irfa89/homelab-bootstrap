@@ -1,0 +1,86 @@
+# Postgres + Valkey health for Uptime Kuma (Phase 2 W1, before the Pi leaves k3s).
+# Both are ClusterIP-only, so a Kuma outside the cluster can't check them itself. Every 5 minutes this
+# Job checks them from inside and pushes the result to two Kuma Push monitors (pattern: pg-backup).
+#   Kuma monitors: platform/postgres-push, platform/valkey-push — Push, heartbeat 900 s (3 missed runs).
+#   Tokens: Secret data/platform-probe (secrets/platform-probe.sops.yaml: pg-token, valkey-token).
+# The push goes to the in-cluster Service name, which keeps working after Kuma moves to the Pi
+# (the Service then points at the Pi; see uptime-kuma.yaml).
+# Run it now: kubectl -n data create job --from=cronjob/platform-probe platform-probe-manual
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: platform-probe
+  namespace: data
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 240
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 120
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels: {app: platform-probe}
+        spec:
+          restartPolicy: Never
+          priorityClassName: lab-batch
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          nodeSelector:
+            lab/tier: main
+          securityContext:
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+          containers:
+            - name: postgres
+              # Same image as the cluster and pg-backup: already on um890, no extra pull.
+              image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie
+              command: [bash, -uo, pipefail, -c]
+              args:
+                - &push |
+                  # push <status> <msg>: plain HTTP through bash, so no curl/wget is needed in the image.
+                  push() {
+                    exec 3<>/dev/tcp/uptime-kuma.observability.svc.cluster.local/3001 || return 1
+                    printf 'GET /api/push/%s?status=%s&msg=%s HTTP/1.0\r\nHost: uptime-kuma\r\n\r\n' "$TOKEN" "$1" "$2" >&3
+                    head -1 <&3 | grep -q ' 200 '
+                  }
+                  if timeout 10 bash -c "$CHECK"; then push up OK; else push down FAIL; exit 1; fi
+              env:
+                - {name: CHECK, value: "pg_isready -q -h pg-rw.data.svc.cluster.local -p 5432 -t 8"}
+                - name: TOKEN
+                  valueFrom: {secretKeyRef: {name: platform-probe, key: pg-token}}
+              securityContext: &restricted
+                runAsNonRoot: true
+                runAsUser: 26
+                runAsGroup: 26
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources: &resources
+                requests: {memory: 32Mi}
+                limits: {memory: 64Mi}
+            - name: valkey
+              image: valkey/valkey:9.2.1     # same pin as manifests/valkey
+              command: [bash, -uo, pipefail, -c]
+              args:
+                - *push
+              env:
+                # REDISCLI_AUTH: the password never appears in the command line (ps).
+                - {name: CHECK, value: "valkey-cli -h valkey.data.svc.cluster.local --no-auth-warning ping | grep -qx PONG"}
+                - name: REDISCLI_AUTH
+                  valueFrom: {secretKeyRef: {name: valkey, key: password}}
+                - name: TOKEN
+                  valueFrom: {secretKeyRef: {name: platform-probe, key: valkey-token}}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 999      # valkey image user
+                runAsGroup: 999
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources: *resources

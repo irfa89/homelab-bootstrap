@@ -81,6 +81,8 @@ check "Postgres NOT on the LAN ($HOST:5432 closed)" "kubectl get svc -A --field-
   bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/5432' 2>/dev/null"
 check "Valkey NOT on the LAN ($HOST:6379 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
   bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/6379' 2>/dev/null"
+check "platform-probe pushed Postgres + Valkey to Kuma in the last 15 min" "kubectl -n data get cronjob,job -l app=platform-probe" \
+  bash -c "kubectl -n data get cronjob platform-probe -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 900'"
 check "Valkey" "kubectl -n data logs deploy/valkey" \
   bash -c "kubectl -n data exec deploy/valkey -- valkey-cli --no-auth-warning -a '$VALKEY_PASSWORD' ping | grep -q PONG"
 
