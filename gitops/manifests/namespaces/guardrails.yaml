@@ -82,6 +82,18 @@ spec:
       default: {memory: 512Mi}
       max: {memory: 2Gi}
 ---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+  namespace: tailscale
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {memory: 64Mi}
+      default: {memory: 256Mi}
+      max: {memory: 1Gi}
+---
 # ResourceQuota: memory *requests* per namespace (what the scheduler reserves).
 # No limits quota and no CPU quota on purpose (blueprint §5.5: no CPU limits
 # except Ollama; limits may overcommit). Today's use in brackets.
@@ -132,3 +144,14 @@ spec:
     pods: "10"
     persistentvolumeclaims: "4"
     requests.storage: 20Gi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+  namespace: tailscale       # operator 128Mi; ProxyGroup (step 4) 2 x 64Mi
+spec:
+  hard:
+    requests.memory: 1Gi
+    pods: "8"
+    persistentvolumeclaims: "0"

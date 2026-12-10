@@ -1,0 +1,62 @@
+# Tailscale Kubernetes operator (Phase 2 W1 step 3; design: doc 17 "Tailscale operator - 6 steps").
+# Publishes the lab UIs as Tailscale Services (tag:lab-ui) through a ProxyGroup (step 4),
+# so nothing has to listen on the LAN (step 6).
+#
+# Credential: NOT in these values. With oauth.clientId/clientSecret unset, the chart mounts the
+# existing Secret "<fullname>-oauth" = "operator-oauth" (keys client_id / client_secret), which
+# scripts/apply-secrets.sh creates from secrets/tailscale-operator.sops.yaml.
+# Do not set nameOverride/fullnameOverride: the Secret name depends on the default "operator",
+# and changing it later gives the operator a new device and breaks upgrades.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tailscale-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: https://pkgs.tailscale.com/helmcharts
+    chart: tailscale-operator
+    targetRevision: 1.106.4          # stable, 2026-12-04; image tag follows the chart's appVersion
+    helm:
+      valuesObject:
+        installCRDs: true
+        operatorConfig:
+          defaultTags: ["tag:k8s-operator"]   # must match the trust credential's tag
+          hostname: tailscale-operator
+          logging: info
+          priorityClassName: lab-platform
+          nodeSelector:
+            kubernetes.io/os: linux
+            lab/tier: main
+          resources:
+            requests: {memory: 128Mi, cpu: 50m}
+            limits: {memory: 256Mi}
+          podSecurityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+        proxyConfig:
+          defaultTags: "tag:k8s"               # ProxyGroup devices; the UIs get tag:lab-ui per Ingress
+        apiServerProxyConfig:
+          mode: "false"                        # kubectl keeps using um890:6443 over Tailscale
+        ingressClass:
+          enabled: true
+          name: tailscale
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tailscale
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false          # the namespaces app owns it (labels, quota)
+      - ServerSideApply=true           # large CRDs
