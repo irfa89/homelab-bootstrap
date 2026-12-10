@@ -7,11 +7,13 @@
 #
 # Rebuilt machine (after base.yml; full order in k3s_agent.yml), not on the tailnet yet:
 #   1. Tailscale admin console: delete the old device, or the new one is called <name>-1.
-#      Create an auth key: one-off, not ephemeral, short expiry.
-#   2. read -rs TS_AUTHKEY && export TS_AUTHKEY        (keeps the key out of the shell history)
+#   2. export TS_AUTHKEY; TS_AUTHKEY=$(sops decrypt --extract '["stringData"]["client-secret"]' \
+#        ../secrets/hosts/tailscale.sops.yaml)
+#      (trust credential tag:lab-automation: the node joins with the tags from inventory.yml, pre-approved,
+#      no key expiry. Never printed, never on the node's disk.)
 #   3. ansible-playbook tailscale.yml -K --diff -l <name> -e ansible_host=<LAN IP> \
 #        --ssh-extra-args='-o HostKeyAlias=<name>'
-#   4. unset TS_AUTHKEY; admin console: disable key expiry for the device.
+#   4. unset TS_AUTHKEY
 # Rollout: done on all three nodes (2026-12-08). The login of a new machine is not tested yet.
 - name: Tailscale
   hosts: inspiron:pi4:um890

@@ -8,6 +8,26 @@
 - name: Login (new machine only)
   ansible.builtin.import_tasks: login.yml
 
+# Tags are set once (admin console, or the login of a new machine) and only checked here: changing the
+# tags of a running device from the CLI needs a new login.
+- name: Read the tags
+  ansible.builtin.command: tailscale status --json --peers=false
+  register: tailscale_tag_status
+  changed_when: false
+  check_mode: false
+  when: tailscale_logged_in or not ansible_check_mode
+
+- name: The device has the tags from inventory.yml
+  ansible.builtin.assert:
+    that: >-
+      ((tailscale_tag_status.stdout | from_json).Self.Tags | default([], true) | sort)
+      == (tailscale_tags | sort)
+    fail_msg: >-
+      {{ inventory_hostname }} has the tags {{ (tailscale_tag_status.stdout | from_json).Self.Tags | default([], true) }},
+      want {{ tailscale_tags }}. Admin console: Machines → {{ inventory_hostname }} → Edit ACL tags.
+    quiet: true
+  when: tailscale_tag_status is not skipped
+
 - name: Read the current settings
   ansible.builtin.command: tailscale get --json
   register: tailscale_get

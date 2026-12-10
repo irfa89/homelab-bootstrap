@@ -15,6 +15,14 @@ tailscale_old_flags: >-
 # lose-ssh: without it, "tailscale set" may stop and ask.
 tailscale_set: [/usr/bin/tailscale, set, --accept-risk=lose-ssh]
 
+# A trust-credential secret logs in as a normal, pre-approved device (its defaults: ephemeral, needs approval).
+tailscale_login_key: >-
+  {{ tailscale_auth_key ~ ('?ephemeral=false&preauthorized=true'
+     if tailscale_auth_key is match('tskey-client-') and '?' not in tailscale_auth_key else '') }}
+tailscale_login_args: >-
+  {{ ['tailscale', 'up', '--auth-key=file:/dev/stdin', '--hostname=' ~ inventory_hostname, '--timeout=60s']
+     + (['--advertise-tags=' ~ (tailscale_tags | join(','))] if tailscale_tags else []) }}
+
 # Empty when expiry is off. A preview has no status from after the change, so it uses the one from before.
 tailscale_key_expiry: >-
   {{ ((tailscale_after.stdout | default(tailscale_status.stdout, true) | default('{}', true) | from_json).Self
