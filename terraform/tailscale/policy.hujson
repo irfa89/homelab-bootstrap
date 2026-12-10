@@ -24,7 +24,7 @@
 		{"src": ["autogroup:member"], "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
 		{"src": ["tag:dev"],          "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
 		// um890 (k3s backup job) and pi4 (Kuma backup job): heartbeats to https://kuma.tail5d6999.ts.net
-		// (Phase 2 W1 step 6a). Replaces the old pi4 → um890:3001 grant once step 6d removes it.
+		// (Phase 2 W1 step 6a; the old pi4 → um890:3001 grant was removed in step 6d).
 		{"src": ["tag:lab-server", "tag:lab-backup"], "dst": ["tag:lab-ui"], "ip": ["tcp:443"]},
 		// You, on your own devices (the laptop): the whole lab.
 		{"src": ["autogroup:member"], "dst": ["tag:lab-server", "tag:lab-node", "tag:lab-backup", "tag:dev"], "ip": ["*"]},
@@ -35,8 +35,6 @@
 		{"src": ["tag:lab-server"], "dst": ["tag:lab-backup"], "ip": ["tcp:8000"]},
 		// um890 → Aurora: Ollama for LiteLLM (it uses the LAN today; for when it moves to the tailnet).
 		{"src": ["tag:lab-server"], "dst": ["tag:dev"], "ip": ["tcp:11434"]},
-		// pi4 → um890: the Kuma backup job's heartbeat (http://um890:3001).
-		{"src": ["tag:lab-backup"], "dst": ["tag:lab-server"], "ip": ["tcp:3001"]},
 		// Nothing else. inspiron gets no tailnet access at all; no lab machine reaches the laptop.
 	],
 
@@ -56,8 +54,8 @@
 		{"src": "tag:dev", "accept": ["tag:lab-server:22", "tag:lab-node:22", "tag:lab-backup:22", "tag:lab-server:6443", "tag:lab-backup:8000"]},
 		// um890: nightly k3s + Postgres backups to the REST server on pi4.
 		{"src": "tag:lab-server", "accept": ["tag:lab-backup:8000"]},
-		// pi4: the Kuma backup job pushes its heartbeat to http://um890:3001.
-		{"src": "tag:lab-backup", "accept": ["tag:lab-server:3001"]},
+		// Step 6d: pi4 no longer reaches um890 directly; its heartbeat goes through tag:lab-ui:443.
+		{"src": "tag:lab-backup", "deny": ["tag:lab-server:3001"]},
 		// Your laptop: SSH to every lab machine (also the Wake-on-LAN path: ssh um890 wakeonlan …).
 		{"src": "irfa89@github", "accept": ["tag:lab-server:22", "tag:lab-node:22", "tag:lab-backup:22", "tag:dev:22"]},
 
