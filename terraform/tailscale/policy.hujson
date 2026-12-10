@@ -1,7 +1,9 @@
 // Tailnet policy for the home lab. Managed by Terraform (terraform/tailscale): edit here, then
 //   scripts/tf.sh tailscale plan -out=policy.tfplan  →  review  →  scripts/tf.sh tailscale apply policy.tfplan
 // Design: blueprint 15 §5.3. Doc 17 #5 Step 3.
-//   Step 3a (this version): tags defined, `tests` guard the flows the lab needs. Access still allow-all.
+//   Step 3c (this version): per-tag grants replace allow-all; `tests` prove the needed flows work and
+//   that no lab machine can reach the laptop. Tailscale refuses any save that breaks a test.
+// Laptop (irfa89, Windows) = the only user-owned device: 100.83.96.0.
 {
 	// Who may put which tag on a device. tag:lab-automation is the trust credential that joins new
 	// nodes (Step 4); it may only hand out the node tags, never its own.
@@ -14,20 +16,22 @@
 	},
 
 	"grants": [
-		// Allow all connections (Tailscale default). Replaced by per-tag grants in Step 3c.
-		{"src": ["*"], "dst": ["*"], "ip": ["*"]},
+		// You, on your own devices (the laptop): the whole lab.
+		{"src": ["autogroup:member"], "dst": ["tag:lab-server", "tag:lab-node", "tag:lab-backup", "tag:dev"], "ip": ["*"]},
+		// Aurora (control node): the whole lab. It holds root on every node already, so port limits would
+		// only break Ansible, kubectl, Terraform and the UIs without protecting anything.
+		{"src": ["tag:dev"], "dst": ["tag:lab-server", "tag:lab-node", "tag:lab-backup"], "ip": ["*"]},
+		// um890 → pi4: nightly k3s + Postgres backups to the restic REST server.
+		{"src": ["tag:lab-server"], "dst": ["tag:lab-backup"], "ip": ["tcp:8000"]},
+		// um890 → Aurora: Ollama for LiteLLM (it uses the LAN today; for when it moves to the tailnet).
+		{"src": ["tag:lab-server"], "dst": ["tag:dev"], "ip": ["tcp:11434"]},
+		// pi4 → um890: the Kuma backup job's heartbeat (http://um890:3001).
+		{"src": ["tag:lab-backup"], "dst": ["tag:lab-server"], "ip": ["tcp:3001"]},
+		// Nothing else. inspiron gets no tailnet access at all; no lab machine reaches the laptop.
 	],
 
-	// Tailscale SSH (Tailscale default). Unused: every node runs it off and logs in through OpenSSH.
-	// Removed in Step 3c.
-	"ssh": [
-		{
-			"action": "check",
-			"src":    ["autogroup:member"],
-			"dst":    ["autogroup:self"],
-			"users":  ["autogroup:nonroot", "root"],
-		},
-	],
+	// No Tailscale SSH: every node runs it off ("ssh": false in the tailscale role) and logs in through
+	// OpenSSH with the keys pinned in the base role.
 
 	// Checked by Tailscale on every save: a policy that breaks one of these is refused.
 	"tests": [
@@ -37,5 +41,17 @@
 		{"src": "tag:lab-server", "accept": ["tag:lab-backup:8000"]},
 		// pi4: the Kuma backup job pushes its heartbeat to http://um890:3001.
 		{"src": "tag:lab-backup", "accept": ["tag:lab-server:3001"]},
+		// Your laptop: SSH to every lab machine (also the Wake-on-LAN path: ssh um890 wakeonlan …).
+		{"src": "irfa89@github", "accept": ["tag:lab-server:22", "tag:lab-node:22", "tag:lab-backup:22", "tag:dev:22"]},
+
+		// Finding 14: no lab machine, and not the Aurora, can reach the laptop.
+		{"src": "tag:lab-server", "deny": ["100.83.96.0:22", "100.83.96.0:445", "100.83.96.0:3389", "100.83.96.0:11434"]},
+		{"src": "tag:lab-node",   "deny": ["100.83.96.0:22", "100.83.96.0:445", "100.83.96.0:3389", "100.83.96.0:11434"]},
+		{"src": "tag:lab-backup", "deny": ["100.83.96.0:22", "100.83.96.0:445", "100.83.96.0:3389", "100.83.96.0:11434"]},
+		{"src": "tag:dev",        "deny": ["100.83.96.0:22", "100.83.96.0:445", "100.83.96.0:3389", "100.83.96.0:11434"]},
+		// Lab machines can't log in to each other or to the Aurora; inspiron can't touch the backups.
+		{"src": "tag:lab-server", "deny": ["tag:lab-node:22", "tag:lab-backup:22", "tag:dev:22", "tag:lab-backup:9999"]}, // only :8000 is open on pi4
+		{"src": "tag:lab-node",   "deny": ["tag:lab-server:22", "tag:lab-backup:22", "tag:dev:22", "tag:lab-backup:8000", "tag:lab-server:6443"]},
+		{"src": "tag:lab-backup", "deny": ["tag:lab-server:22", "tag:lab-node:22", "tag:dev:22", "tag:lab-server:6443"]},
 	],
 }
