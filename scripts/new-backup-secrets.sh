@@ -20,7 +20,7 @@ declare -A rest restic push
 htpasswd=""
 for job in pg k3s kuma; do
   read -rp "Kuma push URL for $job: " url
-  [[ $url =~ /api/push/([A-Za-z0-9]+) ]] || die "That is not a push URL (http://um890:3001/api/push/...). Nothing changed."
+  [[ $url =~ /api/push/([A-Za-z0-9]+) ]] || die "That is not a push URL (https://kuma.tail5d6999.ts.net/api/push/...). Nothing changed."
   push[$job]=${BASH_REMATCH[1]}
   rest[$job]=$(openssl rand -hex 32)
   restic[$job]=$(openssl rand -hex 32)

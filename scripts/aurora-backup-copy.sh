@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 
 ADDRESS=100.104.110.45              # pi4 Tailscale IP (REST server listens only here)
 DEST_ROOT="${HOME}/backups/restic"
-KUMA_URL=http://um890:3001        # Kuma (runs on pi4, published on um890); reached over the tailnet
+KUMA_URL=https://kuma.tail5d6999.ts.net   # Kuma via the Tailscale operator (tag:dev -> tag:lab-ui:443)
 JOBS=("$@"); FULL=0; [[ ${#JOBS[@]} -eq 0 ]] && JOBS=(k3s pg kuma) && FULL=1
 
 secret() { sops decrypt --extract "[\"stringData\"][\"$1\"]" secrets/hosts/backup.sops.yaml; }

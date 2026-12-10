@@ -2,4 +2,5 @@
 #   backup_job_name       k3s or kuma: also the repo, the login and files/collect-<name>
 #   backup_job_time       HH:MM, local time. Not between 02:00 and 03:00 (daylight saving).
 #   backup_job_writable   the directory of the SQLite database: a reader in WAL mode writes next to it
-backup_job_kuma_url: http://um890:3001
+# Kuma behind the Tailscale operator (tag:lab-ui:443; grant: tag:lab-server/tag:lab-backup, step 6a).
+backup_job_kuma_url: https://kuma.tail5d6999.ts.net
