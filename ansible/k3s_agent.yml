@@ -1,6 +1,9 @@
 # k3s agents. A machine that already has k3s is only checked; a new one joins the cluster.
 #   Preview: ansible-playbook k3s_agent.yml -K --check --diff
 #   Apply:   ansible-playbook k3s_agent.yml -K --diff
+# Kubelet reservations (inventory k3s_agent_kubelet) live in /etc/rancher/k3s/config.yaml.d/50-lab-kubelet.yaml.
+# If that file would change, the play shows the difference and stops, also in a preview. Writing it and
+# restarting k3s-agent needs -e k3s_agent_restart=true; one node at a time (serial: 1), old file back on failure.
 # If a join fails, k3s is uninstalled again. That never happens on a machine that had k3s before the run.
 #
 # Rebuilt machine, same name and same LAN IP:

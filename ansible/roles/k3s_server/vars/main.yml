@@ -13,6 +13,15 @@ k3s_server_tls_san:
   - "{{ k3s_server_tailnet.TailscaleIPs | select('match', '^100[.]') | first }}"
   - "{{ k3s_server_tailnet.DNSName | regex_replace('[.]$', '') }}"
 
+# Memory only (no CPU reservations). eviction-hard replaces the kubelet's whole default list, so the
+# disk thresholds k3s sets by default (5 %) are repeated here.
+k3s_server_kubelet_args: >-
+  {{ [] if not k3s_server_kubelet else
+     ['system-reserved=memory=' ~ k3s_server_kubelet.system_reserved,
+      'kube-reserved=memory=' ~ k3s_server_kubelet.kube_reserved,
+      'eviction-hard=memory.available<' ~ k3s_server_kubelet.eviction_memory
+        ~ ',nodefs.available<5%,imagefs.available<5%'] }}
+
 # kubectl runs on the Aurora, except on a new machine: the Aurora's kubeconfig may be for the old cluster.
 k3s_server_kubectl_host: "{{ inventory_hostname if k3s_server_new else 'localhost' }}"
 
@@ -21,7 +30,8 @@ k3s_server_want_args: >-
   {{ ['server', '--node-ip', k3s_server_ip]
      + (['--node-label'] | product(k3s_server_labels) | flatten)
      + (['--tls-san'] | product(k3s_server_tls_san) | flatten)
-     + ['--write-kubeconfig-mode', '0600', '--secrets-encryption', 'true'] }}
+     + ['--write-kubeconfig-mode', '0600', '--secrets-encryption', 'true']
+     + (['--kubelet-arg'] | product(k3s_server_kubelet_args) | flatten) }}
 k3s_server_node: "{{ k3s_server_node_json.stdout | from_json }}"
 k3s_server_have_args: "{{ k3s_server_node.metadata.annotations['k3s.io/node-args'] | from_json }}"
 k3s_server_have_labels: >-

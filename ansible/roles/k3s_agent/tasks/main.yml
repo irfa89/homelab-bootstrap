@@ -12,9 +12,9 @@
   become: false
   loop: "{{ k3s_agent_peers }}"
 
-# Only reads, so it also runs in a preview.
+# Only reads, so it also runs in a preview — unless the kubelet file differs and k3s_agent_restart is true.
 - name: Check the node (k3s is installed already)
-  ansible.builtin.include_tasks: verify.yml
+  ansible.builtin.include_tasks: kubelet.yml
   when: not k3s_agent_joining
 
 - name: Before the join

@@ -46,6 +46,24 @@
   diff: false
   when: not ansible_check_mode
 
+- name: Kubelet drop-in directory
+  ansible.builtin.file:
+    path: "{{ k3s_agent_kubelet_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: k3s_agent_kubelet_args | length > 0
+
+- name: Kubelet memory reservations
+  ansible.builtin.template:
+    src: 50-lab-kubelet.yaml.j2
+    dest: "{{ k3s_agent_kubelet_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: k3s_agent_kubelet_args | length > 0
+
 # Writes the service, the kubectl/crictl/ctr links and the uninstall script.
 - name: Install the service
   ansible.builtin.command:

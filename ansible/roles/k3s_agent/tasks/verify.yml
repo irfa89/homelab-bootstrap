@@ -1,7 +1,14 @@
-# Only reads. Used for a node that was there already and for one that just joined.
+# Only reads. Used for a node that was there already, one that just joined, and one just restarted.
+# A restarted k3s-agent needs a moment to report its new arguments.
+- name: Wait for the node to report
+  ansible.builtin.pause:
+    seconds: 30
+  when: k3s_agent_kubelet_differs
+
 - name: The node is Ready
   ansible.builtin.command: >-
-    kubectl wait node/{{ inventory_hostname }} --for=condition=Ready --timeout={{ 300 if k3s_agent_joining else 15 }}s
+    kubectl wait node/{{ inventory_hostname }} --for=condition=Ready
+    --timeout={{ 300 if k3s_agent_joining else 120 if k3s_agent_kubelet_differs else 15 }}s
   delegate_to: localhost
   become: false
   changed_when: false
@@ -36,7 +43,7 @@
   delegate_to: localhost
   become: false
   register: k3s_agent_pods
-  retries: "{{ 60 if k3s_agent_joining else 3 }}"
+  retries: "{{ 60 if k3s_agent_joining or k3s_agent_kubelet_differs else 3 }}"
   delay: 5
   until:
     - k3s_agent_pods.rc == 0

@@ -1,0 +1,6 @@
+# Managed by Ansible (role k3s_agent). Kubelet memory reservations, blueprint 15 §7.2.
+# k3s reads this drop-in after config.yaml; a change needs a k3s-agent restart.
+kubelet-arg:
+{% for arg in k3s_agent_kubelet_args %}
+  - "{{ arg }}"
+{% endfor %}

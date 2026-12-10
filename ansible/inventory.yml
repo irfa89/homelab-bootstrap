@@ -9,13 +9,18 @@ all:
       hosts:
         um890:
           k3s_server_labels: [lab/tier=main]
+          # Kubelet memory reservations (blueprint 15 §7.2): Allocatable = RAM - these three.
+          k3s_server_kubelet: {system_reserved: 1Gi, kube_reserved: 1Gi, eviction_memory: 500Mi}
     k3s_agents:
       hosts:
         inspiron:
           k3s_agent_labels: [lab/tier=light]
+          k3s_agent_kubelet: {system_reserved: 512Mi, kube_reserved: 512Mi, eviction_memory: 300Mi}
         pi4:
           k3s_agent_labels: [lab/tier=arm]
           k3s_agent_taints: ["lab/arch=arm64:NoSchedule"]
+          # More for the OS: the restic REST server and the Kuma backup job run outside k3s (appliance).
+          k3s_agent_kubelet: {system_reserved: 768Mi, kube_reserved: 512Mi, eviction_memory: 300Mi}
     # REST server for the backups, and the backup of Uptime Kuma. Does not need k3s: pi4 leaves it one day.
     appliance:
       hosts:

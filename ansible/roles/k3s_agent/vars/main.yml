@@ -6,6 +6,18 @@ k3s_agent_peers: "{{ groups['k3s'] | difference([inventory_hostname]) }}"
 k3s_agent_binary: "{{ k3s_agent_binaries[ansible_facts['architecture']] }}"
 k3s_agent_tag: "{{ k3s_agent_version | urlencode }}"
 
+# Memory only. eviction-hard replaces the kubelet's whole default list, so k3s's disk thresholds are repeated.
+k3s_agent_kubelet_args: >-
+  {{ [] if not k3s_agent_kubelet else
+     ['system-reserved=memory=' ~ k3s_agent_kubelet.system_reserved,
+      'kube-reserved=memory=' ~ k3s_agent_kubelet.kube_reserved,
+      'eviction-hard=memory.available<' ~ k3s_agent_kubelet.eviction_memory
+        ~ ',nodefs.available<5%,imagefs.available<5%'] }}
+k3s_agent_kubelet_path: /etc/rancher/k3s/config.yaml.d/50-lab-kubelet.yaml
+k3s_agent_kubelet_differs: >-
+  {{ (k3s_agent_kubelet_args | length > 0 and not (k3s_agent_kubelet_dir.stat.exists | default(true)))
+     or (k3s_agent_kubelet_file | default({}) is changed) }}
+
 # Everything in config.yaml except the token. join.yml leaves out empty lists.
 k3s_agent_config:
   server: https://{{ k3s_agent_server_ip }}:6443
@@ -17,7 +29,8 @@ k3s_agent_config:
 k3s_agent_want_args: >-
   {{ ['agent', '--server', k3s_agent_config.server, '--token', '********', '--node-ip', k3s_agent_config['node-ip']]
      + (['--node-label'] | product(k3s_agent_labels) | flatten)
-     + (['--node-taint'] | product(k3s_agent_taints) | flatten) }}
+     + (['--node-taint'] | product(k3s_agent_taints) | flatten)
+     + (['--kubelet-arg'] | product(k3s_agent_kubelet_args) | flatten) }}
 k3s_agent_node: "{{ k3s_agent_node_json.stdout | from_json }}"
 k3s_agent_have_args: "{{ k3s_agent_node.metadata.annotations['k3s.io/node-args'] | from_json }}"
 k3s_agent_have_labels: >-

@@ -1,0 +1,98 @@
+# Node that has k3s already: compare the kubelet drop-in with Git. Only reads, unless it differs and
+# k3s_agent_restart is true. Pods keep running through a k3s-agent restart (containerd keeps them).
+# A preview can't compare a file in a directory that doesn't exist yet (first time on this node).
+- name: Is there a drop-in directory?
+  ansible.builtin.stat:
+    path: "{{ k3s_agent_kubelet_path | dirname }}"
+    get_checksum: false
+  register: k3s_agent_kubelet_dir
+
+- name: What the kubelet file will hold (no drop-in directory yet)
+  ansible.builtin.debug:
+    msg: "{{ lookup('ansible.builtin.template', '50-lab-kubelet.yaml.j2') }}"
+  when:
+    - k3s_agent_kubelet_args | length > 0
+    - not k3s_agent_kubelet_dir.stat.exists
+
+- name: Compare the kubelet file
+  ansible.builtin.template: &k3s_agent_kubelet_template
+    src: 50-lab-kubelet.yaml.j2
+    dest: "{{ k3s_agent_kubelet_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  check_mode: true
+  diff: true
+  register: k3s_agent_kubelet_file
+  when:
+    - k3s_agent_kubelet_args | length > 0
+    - k3s_agent_kubelet_dir.stat.exists
+
+- name: Stop if the kubelet file would change
+  ansible.builtin.assert:
+    that: not k3s_agent_kubelet_differs or k3s_agent_restart | bool
+    fail_msg: >-
+      Nothing changed. {{ k3s_agent_kubelet_path }} differs from Git (see above), and changing it restarts
+      k3s-agent. If that is wanted, run again with -e k3s_agent_restart=true.
+    quiet: true
+
+- name: Check what is running
+  ansible.builtin.include_tasks: verify.yml
+  when: not k3s_agent_kubelet_differs
+
+- name: Change the kubelet file, put the old one back if that fails
+  when:
+    - k3s_agent_kubelet_differs
+    - k3s_agent_restart | bool
+    - not ansible_check_mode
+  block:
+    - name: Was there a kubelet file before?
+      ansible.builtin.stat:
+        path: "{{ k3s_agent_kubelet_path }}"
+        get_checksum: false
+      register: k3s_agent_kubelet_before
+
+    - name: Drop-in directory
+      ansible.builtin.file:
+        path: "{{ k3s_agent_kubelet_path | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Write the kubelet file
+      ansible.builtin.template:
+        <<: *k3s_agent_kubelet_template
+        backup: true
+      register: k3s_agent_kubelet_written
+
+    - name: Restart k3s-agent
+      ansible.builtin.command: timeout 300 systemctl restart k3s-agent   # noqa: command-instead-of-module
+      changed_when: true
+
+    - name: Check the restarted node
+      ansible.builtin.include_tasks: verify.yml
+  rescue:
+    - name: Put the old kubelet file back
+      ansible.builtin.copy:
+        src: "{{ k3s_agent_kubelet_written.backup_file }}"
+        dest: "{{ k3s_agent_kubelet_path }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      when: k3s_agent_kubelet_written.backup_file is defined
+
+    - name: Remove the new kubelet file (there was none before)
+      ansible.builtin.file:
+        path: "{{ k3s_agent_kubelet_path }}"
+        state: absent
+      when: not (k3s_agent_kubelet_before.stat.exists | default(true))
+
+    - name: Restart k3s-agent with the old settings
+      ansible.builtin.command: timeout 300 systemctl restart k3s-agent   # noqa: command-instead-of-module
+      changed_when: true
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_task.name }} failed on {{ inventory_hostname }}. The old kubelet settings are back."
