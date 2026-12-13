@@ -90,7 +90,7 @@ test_pg() {
   local db new
   echo "== Postgres"
   use_repo pg
-  for db in app litellm; do
+  for db in app litellm terraform; do
     new=restore_test_$db
     "${PG[@]}" createdb -U postgres -T template0 "$new" </dev/null || die "could not create $new (left over from an earlier test?)"
     created+=("$new")
