@@ -1,10 +1,7 @@
 # Prometheus (Phase 2, doc 19 rollout step 1): operator, Prometheus, Alertmanager, kube-state-metrics,
 # node-exporter. NO Grafana yet (step 2), no Loki (step 4), no rules (step 5).
 #
-# First sync is MANUAL: no "automated" below until the first sync is reviewed and checked (then a
-# follow-up commit adds it). Sync: Argo CD UI -> kube-prometheus-stack -> Sync, or
-#   kubectl -n argocd patch application kube-prometheus-stack --type merge \
-#     -p '{"operation":{"sync":{"syncOptions":["ServerSideApply=true","CreateNamespace=false"]}}}'
+# First sync was manual (2026-12-14: 17/17 targets up); automated since the follow-up commit.
 #
 # Names: fullnameOverride "kps" -> Services kps-prometheus (9090), kps-alertmanager (9093).
 # UIs (ClusterIP only): kubectl -n observability port-forward svc/kps-prometheus 9090:9090
@@ -148,6 +145,9 @@ spec:
     server: https://kubernetes.default.svc
     namespace: observability
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - CreateNamespace=false          # the namespaces app owns observability + observability-agents
       - ServerSideApply=true           # the Prometheus CRDs are too large for client-side apply
