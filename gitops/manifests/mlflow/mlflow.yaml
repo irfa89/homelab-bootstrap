@@ -5,7 +5,9 @@
 # Server-side job execution is OFF (2026-12-14): MLflow 3 starts a job runner + ~8 Huey consumers
 # (~1.6 GiB) for GenAI server jobs (online scoring, UI-started judges) that the lab doesn't use.
 # Turn it back on (and raise the memory budget) if the vault assistant's evals need server jobs.
-# allowed-hosts "*": tailnet-only since 2026-12-10 (no LAN port); to be narrowed in its own commit (Finding 26).
+# allowed-hosts (Finding 26, 2026-12-14): MLflow checks the Host header against this list (DNS-rebinding guard);
+# /health and /version are exempt (kubelet probe, Kuma). Exact entries include the port; "*" globs. Allowed:
+#   the Tailscale name (with or without a port), the in-cluster Service names, pod/node IPs (10.*), localhost.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -49,7 +51,7 @@ spec:
                 --host 0.0.0.0 --port 5000 --workers 1 \
                 --backend-store-uri "$MLFLOW_BACKEND_STORE_URI" \
                 --artifacts-destination /mlartifacts --serve-artifacts \
-                --allowed-hosts "*"
+                --allowed-hosts "mlflow.tail5d6999.ts.net,mlflow.tail5d6999.ts.net:*,mlflow.observability.svc.cluster.local:5000,mlflow.observability.svc:5000,mlflow.observability:5000,mlflow:5000,10.*,localhost:*,127.0.0.1:*"
           env:
             - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION   # see header
               value: "false"

@@ -36,6 +36,7 @@ probe_pod() { # probe_pod <node> <command...>: run the command in a throwaway po
   kubectl -n data run "net-probe-$node-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.37 \
     --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"'"$node"'"},"priorityClassName":"lab-batch","automountServiceAccountToken":false,"enableServiceLinks":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":'"$cmd"',"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
 }
+negate() { ! "$@"; }   # a negative check: passes only if the command fails
 pod_to_pod() { # pod_to_pod <from node> <to node> <namespace> <label> <port>
   local ip
   ip=$(kubectl -n "$3" get pods -l "$4" --field-selector "spec.nodeName=$2,status.phase=Running" -o jsonpath='{.items[0].status.podIP}')
@@ -102,6 +103,15 @@ check "local-chat answers (Aurora GPU)" "is 'ollama pull qwen3:8b' done on the A
 echo "Observability"
 check "MLflow (https://mlflow.$TS)" "kubectl -n observability logs deploy/mlflow (first start takes 1-2 min)" \
   curl -fsS -m 10 "https://mlflow.$TS/health"
+# /health skips MLflow's Host check (Finding 26), so also call the API: through Tailscale, from a pod by Service
+# name, and — negative — from a pod with a foreign Host header, which must be refused.
+MLFLOW_API=/api/2.0/mlflow/experiments/search?max_results=1
+check "MLflow API answers through Tailscale (Host check passes)" "--allowed-hosts in gitops/manifests/mlflow/mlflow.yaml" \
+  curl -fsS -m 10 -o /dev/null "https://mlflow.$TS$MLFLOW_API"
+check "MLflow API answers a pod by Service name" "--allowed-hosts in gitops/manifests/mlflow/mlflow.yaml" \
+  probe_pod um890 wget -q -T 10 -O /dev/null "http://mlflow.observability.svc.cluster.local:5000$MLFLOW_API"
+check "MLflow refuses a foreign Host header (negative)" "--allowed-hosts must not be \"*\"" \
+  negate probe_pod um890 wget -q -T 10 -O /dev/null --header "Host: rebind.example" "http://mlflow.observability.svc.cluster.local:5000$MLFLOW_API"
 check "Uptime Kuma (https://kuma.$TS)" "ssh -t pi4 sudo docker compose -f /etc/lab-kuma/compose.yaml ps" \
   curl -fsS -m 10 -o /dev/null "https://kuma.$TS"
 check "Kuma reached through the cluster Service (pods -> pi4 LAN, the pg-backup + probe path)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
