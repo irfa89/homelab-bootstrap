@@ -47,13 +47,18 @@ firewall_rules_common:
   - {comment: tailscale direct connections, port: "41641", proto: udp}
 
 # Pod network: only on k3s nodes; removed from a host that left k3s.
+# flannel.1 = VXLAN, flannel-wg = WireGuard. Both are allowed while flannel moves to wireguard-native
+# (Phase 2, 2026-12-14); flannel.1 is retired once both nodes run WireGuard.
 firewall_rules_pods:
   - {comment: pods on this node, interface: cni0, from_ip: "{{ firewall_pod_cidr }}"}
   - {comment: pods on other nodes, interface: flannel.1, from_ip: "{{ firewall_pod_cidr }}"}
+  - {comment: pods on other nodes (wireguard), interface: flannel-wg, from_ip: "{{ firewall_pod_cidr }}"}
 
 # Only the other nodes: anyone who can send VXLAN packets is inside the pod network.
+# WireGuard (51820/udp) is encrypted and authenticated by node keys; VXLAN 8472 is retired after the switch.
 firewall_rules_peer:
   - {comment: flannel vxlan, port: "8472", proto: udp}
+  - {comment: flannel wireguard, port: "51820", proto: udp}
   - {comment: kubelet, port: "10250", proto: tcp}
 
 # Kubernetes API, on the server only: the agents and the control node.
