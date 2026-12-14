@@ -81,3 +81,4 @@
       ansible.builtin.include_role:
         name: firewall
         tasks_from: pod_network.yml
+      when: k3s_server_pod_network_check | bool

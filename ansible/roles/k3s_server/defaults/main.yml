@@ -17,6 +17,15 @@ k3s_server_kubelet: {}
 # and its ServiceLB ports 80/443 on the node LAN IPs bypassed UFW. k3s removes a disabled component it had installed.
 k3s_server_disable: [traefik]
 
+# Pod network between nodes: WireGuard encrypts it (Phase 2, 2026-12-14; was the default vxlan).
+# Flannel options are server-only; agents follow after their own restart (reboot every node, server first).
+k3s_server_flannel_backend: wireguard-native
+
+# false only for a flannel backend switch: the server restarts with the new backend while the agents still run
+# the old one, so pod traffic between nodes is down until they restart. Set it with -e, then reboot the nodes
+# and run the role again without it (that run checks the pod network).
+k3s_server_pod_network_check: true
+
 # true: a changed config.yaml may be written, and k3s restarted. Only ever set it with -e.
 k3s_server_restart: false
 

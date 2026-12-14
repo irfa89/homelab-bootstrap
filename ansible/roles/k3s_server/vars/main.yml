@@ -32,6 +32,7 @@ k3s_server_want_args: >-
      + (['--tls-san'] | product(k3s_server_tls_san) | flatten)
      + ['--write-kubeconfig-mode', '0600', '--secrets-encryption', 'true']
      + (['--disable'] | product(k3s_server_disable) | flatten)
+     + ['--flannel-backend', k3s_server_flannel_backend]
      + (['--kubelet-arg'] | product(k3s_server_kubelet_args) | flatten) }}
 k3s_server_node: "{{ k3s_server_node_json.stdout | from_json }}"
 k3s_server_have_args: "{{ k3s_server_node.metadata.annotations['k3s.io/node-args'] | from_json }}"
