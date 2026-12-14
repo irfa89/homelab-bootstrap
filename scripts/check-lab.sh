@@ -28,12 +28,18 @@ kubectl get nodes --no-headers 2>/dev/null | awk '{print "       " $1, $2}'
 echo "Pod network"
 # A node can be Ready while its pods cannot reach other nodes (lost flannel routes), and the service
 # checks below all go through um890. So connect from a pod on inspiron straight to pod IPs.
-# The probe is a k3s svclb pod: one runs on inspiron anyway, and its image has nc.
+# The probe is a throwaway busybox pod pinned to the "from" node (same image and restricted settings as the
+# Kuma path check below). It used to be Traefik's svclb pod, which disappears once Traefik is off (Finding 17).
+probe_pod() { # probe_pod <node> <command...>: run the command in a throwaway pod on <node>; exit code = the command's
+  local node=$1; shift
+  local cmd; cmd=$(printf '"%s",' "$@"); cmd="[${cmd%,}]"
+  kubectl -n data run "net-probe-$node-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.37 \
+    --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"'"$node"'"},"priorityClassName":"lab-batch","automountServiceAccountToken":false,"enableServiceLinks":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":'"$cmd"',"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
+}
 pod_to_pod() { # pod_to_pod <from node> <to node> <namespace> <label> <port>
-  local probe ip
-  probe=$(kubectl -n kube-system get pods --field-selector "spec.nodeName=$1,status.phase=Running" -o name | grep -m1 /svclb-)
+  local ip
   ip=$(kubectl -n "$3" get pods -l "$4" --field-selector "spec.nodeName=$2,status.phase=Running" -o jsonpath='{.items[0].status.podIP}')
-  [[ -n $probe && -n $ip ]] && kubectl -n kube-system exec "$probe" -- nc -z -w 3 "$ip" "$5"
+  [[ -n $ip ]] && probe_pod "$1" nc -z -w 3 "$ip" "$5"
 }
 check "pod on inspiron -> pod on um890 (Postgres)" "ssh inspiron 'ip route | grep flannel' (1 route expected since pi4 left k3s; none: restart k3s-agent)" \
   pod_to_pod inspiron um890 data cnpg.io/cluster=pg 5432

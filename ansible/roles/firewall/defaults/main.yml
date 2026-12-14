@@ -29,7 +29,7 @@ firewall_pod_cidr: 10.42.0.0/16          # k3s default
 firewall_rollback_after: 10min
 
 # New connections between pods, through FORWARD. Together they cross every node, and "to" is a node
-# that the pod is pinned to. "from" needs a k3s svclb pod (its image has nc). pi4 left k3s, so only inspiron -> um890 is left.
+# that the pod is pinned to. "from" runs a throwaway busybox pod (nc) in namespace data. pi4 left k3s, so only inspiron -> um890 is left.
 firewall_pod_checks:
   - {from: inspiron, to: um890, namespace: data, label: cnpg.io/cluster=pg, port: 5432}
 
