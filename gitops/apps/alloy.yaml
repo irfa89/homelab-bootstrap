@@ -42,7 +42,8 @@ spec:
         serviceMonitor: {enabled: true}
         alloy:
           enableReporting: false       # self-hosted: no phoning home
-          storagePath: /var/lib/alloy/data
+          storagePath: /alloy-data      # NOT under /var/lib/alloy: the image owns that as uid 473 mode 770, and
+                                        # root without capabilities can't even look inside it (mkdir: permission denied)
           extraEnv:
             - name: NODE_NAME
               valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
@@ -50,7 +51,7 @@ spec:
             extra:
               - {name: journal, mountPath: /var/log/journal, readOnly: true}
               - {name: machine-id, mountPath: /etc/machine-id, readOnly: true}
-              - {name: alloy-data, mountPath: /var/lib/alloy/data}
+              - {name: alloy-data, mountPath: /alloy-data}
           # root (the image has no USER) to read the journal (root:systemd-journal 0640); no capabilities,
           # read-only image, writes only to the alloy-data hostPath.
           securityContext:
