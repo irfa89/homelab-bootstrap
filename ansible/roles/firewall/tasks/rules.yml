@@ -23,6 +23,31 @@
   loop_control:
     label: "{{ item.comment }}"
 
+- name: No pod rules for retired flannel interfaces (VXLAN flannel.1)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    interface: "{{ item.interface }}"
+    from_ip: "{{ item.from_ip }}"
+    comment: "{{ item.comment }}"
+    delete: true
+  loop: "{{ firewall_rules_pods_retired }}"
+  loop_control:
+    label: "{{ item.comment }} on {{ item.interface }} (removed)"
+
+- name: No retired peer rules (VXLAN 8472/udp) from the other nodes
+  community.general.ufw:
+    rule: allow
+    direction: in
+    from_ip: "{{ item.0 }}"
+    to_port: "{{ item.1.port }}"
+    proto: "{{ item.1.proto }}"
+    comment: "{{ item.1.comment }}"
+    delete: true
+  loop: "{{ firewall_peer_ips | product(firewall_rules_peer_retired) | list }}"
+  loop_control:
+    label: "{{ item.1.comment }} from {{ item.0 }} (removed)"
+
 - name: Rules for the other nodes
   community.general.ufw:
     rule: allow

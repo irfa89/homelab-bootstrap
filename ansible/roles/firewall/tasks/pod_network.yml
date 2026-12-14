@@ -1,4 +1,4 @@
-# The reply comes back as a new VXLAN flow, so this also tests the 8472/udp rule.
+# The reply comes back through the WireGuard tunnel, so this also tests the 51820/udp rule.
 - name: Ping the other nodes over the pod network
   ansible.builtin.command: ping -c 3 -W 2 {{ hostvars[item]['ansible_facts']['cni0']['ipv4']['address'] }}
   become: false
