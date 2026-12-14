@@ -65,6 +65,14 @@ spec:
               reporting_enabled: false
               check_for_updates: false
               check_for_plugin_updates: false
+          # Loki (doc 19 step 4, gitops/apps/loki.yaml): in-cluster Service, no auth (single tenant).
+          additionalDataSources:
+            - name: Loki
+              type: loki
+              uid: loki
+              access: proxy
+              url: http://loki.observability.svc.cluster.local:3100
+              jsonData: {maxLines: 1000}
         defaultRules:
           create: false              # doc 19 §6: only the lab's own rules (step 5)
         # k3s runs these inside one process and doesn't expose their metrics endpoints (doc 19 O11).

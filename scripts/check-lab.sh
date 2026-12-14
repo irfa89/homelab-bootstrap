@@ -60,7 +60,7 @@ for ns in data models observability apps; do
     bash -c "kubectl -n $ns get resourcequota quota && kubectl -n $ns get limitrange defaults"
 done
 no_priority() { # running pods in the lab namespaces without a lab-* PriorityClass
-  for n in data models observability apps; do
+  for n in data models observability observability-agents apps; do
     kubectl -n "$n" get pods --field-selector=status.phase=Running \
       -o jsonpath='{range .items[*]}{.metadata.name} {.spec.priorityClassName}{"\n"}{end}'
   done | awk '$2 !~ /^lab-/'
@@ -117,6 +117,14 @@ check "Prometheus: every scrape target is up" "kubectl -n observability port-for
   bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/targets?state=active' | jq -e '(.data.activeTargets | length) > 0 and all(.data.activeTargets[]; .health == \"up\")'"
 check "Prometheus scrapes node-exporter on um890, inspiron and pi4" "pi4: ssh -t pi4 'sudo docker compose -f /etc/lab-node-exporter/compose.yaml ps'; kubectl -n observability get scrapeconfig" \
   bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/targets?state=active' | jq -e '[.data.activeTargets[] | select(.labels.job == \"node-exporter\")] | length == 3 and all(.[]; .health == \"up\")'"
+# Loki (doc 19 step 4): ready, and logs from both k3s nodes for pods and for the journal (Alloy on each node).
+LOKI=/api/v1/namespaces/observability/services/loki:3100/proxy
+check "Loki is ready" "kubectl -n observability logs loki-0 -c loki --tail=50" \
+  bash -c "kubectl get --raw $LOKI/ready | grep -q ready"
+for job in pods journal; do
+  check "Loki has $job logs from um890 and inspiron (last hour)" "kubectl -n observability-agents logs ds/alloy -c alloy --tail=50" \
+    bash -c "kubectl get --raw '$LOKI/loki/api/v1/label/node/values?query=%7Bjob%3D%22$job%22%7D&since=1h' | jq -e '(.data | index(\"um890\")) and (.data | index(\"inspiron\"))'"
+done
 check "Grafana (https://grafana.$TS)" "kubectl -n observability get ingress grafana; kubectl -n observability logs deploy/kps-grafana -c grafana" \
   bash -c "curl -fsS -m 10 https://grafana.$TS/api/health | jq -e '.database == \"ok\"'"
 check "Grafana refuses an anonymous API call (negative: 401)" "grafana.ini auth.anonymous must stay disabled" \
@@ -134,7 +142,7 @@ check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kube
 echo "LAN exposure (negative)"
 # Phase 2 W1 step 6c: the UIs are ClusterIP; no node may answer on their old LAN ports.
 LAN_IPS=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{end}' 2>/dev/null)
-for port in 80 443 3000 3001 4000 5000 8443 9100; do   # 80/443: Traefik, off since Finding 17; 9100: node-exporter (k3s peers only)
+for port in 80 443 3000 3001 3100 4000 5000 8443 9100 12345; do   # 80/443: Traefik, off since Finding 17; 9100: node-exporter (k3s peers only); 3100 Loki, 12345 Alloy (ClusterIP)
   check "port $port closed on every node's LAN IP ($LAN_IPS)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
     bash -c "[ -n '$LAN_IPS' ] && for ip in $LAN_IPS; do ! timeout 3 bash -c \"</dev/tcp/\$ip/$port\" 2>/dev/null || exit 1; done"
 done

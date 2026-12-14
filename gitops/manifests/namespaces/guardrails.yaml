@@ -137,7 +137,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: quota
-  namespace: observability   # MLflow 512Mi; Prometheus 800+16, Alertmanager 32+16, operator 64, KSM 48, Grafana 128+2x32 (Dec 14); Loki next
+  namespace: observability   # MLflow 512Mi; Prometheus 800+16, Alertmanager 32+16, operator 64, KSM 48, Grafana 256+2x64 (Dec 14); Loki 300 (step 4)
 spec:
   hard:
     requests.memory: 3Gi
@@ -172,7 +172,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: quota
-  namespace: observability-agents   # node-exporter 2 x 32Mi; Alloy 2 x 128Mi in doc 19 step 4
+  namespace: observability-agents   # node-exporter 2 x 32Mi; Alloy 2 x (128+16)Mi (Dec 14, step 4)
 spec:
   hard:
     requests.memory: 512Mi

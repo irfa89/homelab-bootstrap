@@ -1,0 +1,167 @@
+# Grafana Alloy (doc 19 O3, rollout step 4): DaemonSet on um890 + inspiron in observability-agents
+# (privileged namespace: it reads the host journal). Each pod ships only ITS node's:
+#   - pod logs   (via the Kubernetes API, field selector spec.nodeName) -> job="pods"
+#   - journald   (k3s, k3s-agent, ssh, tailscaled, lab-* units + kernel) -> job="journal"
+#   - Kubernetes events (both pods read them; Loki drops the identical copies) -> job="events"
+# to Loki at loki.observability:3100. pi4 logs: later (doc 19 O10).
+#
+# Journal positions live on the node (/var/lib/lab-alloy), so a restart doesn't re-send old lines.
+# First sync is manual (no "automated" yet).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: alloy
+    targetRevision: 1.17.0           # 2026-12-14; Alloy v1.23.0
+    helm:
+      releaseName: alloy
+      valuesObject:
+        crds: {create: false}          # PodLogs CRD not used
+        global:
+          podSecurityContext:
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+        controller:
+          type: daemonset
+          priorityClassName: lab-platform
+          volumes:
+            extra:
+              - {name: journal, hostPath: {path: /var/log/journal}}
+              - {name: machine-id, hostPath: {path: /etc/machine-id, type: File}}
+              - {name: alloy-data, hostPath: {path: /var/lib/lab-alloy, type: DirectoryOrCreate}}
+        configReloader:
+          resources:
+            requests: {memory: 16Mi, cpu: 5m}
+            limits: {memory: 32Mi}
+        serviceMonitor: {enabled: true}
+        alloy:
+          enableReporting: false       # self-hosted: no phoning home
+          storagePath: /var/lib/alloy/data
+          extraEnv:
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+          mounts:
+            extra:
+              - {name: journal, mountPath: /var/log/journal, readOnly: true}
+              - {name: machine-id, mountPath: /etc/machine-id, readOnly: true}
+              - {name: alloy-data, mountPath: /var/lib/alloy/data}
+          # root (the image has no USER) to read the journal (root:systemd-journal 0640); no capabilities,
+          # read-only image, writes only to the alloy-data hostPath.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 128Mi, cpu: 20m}
+            limits: {memory: 256Mi}
+          configMap:
+            content: |
+              logging {
+                level  = "info"
+                format = "logfmt"
+              }
+
+              // --- Pod logs: only the pods on this node (no duplicates between the two agents) ---
+              discovery.kubernetes "pods" {
+                role = "pod"
+                selectors {
+                  role  = "pod"
+                  field = "spec.nodeName=" + sys.env("NODE_NAME")
+                }
+              }
+
+              discovery.relabel "pods" {
+                targets = discovery.kubernetes.pods.targets
+                rule {
+                  target_label = "job"
+                  replacement  = "pods"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  target_label  = "namespace"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_name"]
+                  target_label  = "container"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_node_name"]
+                  target_label  = "node"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+                  target_label  = "app"
+                }
+              }
+
+              loki.source.kubernetes "pods" {
+                targets    = discovery.relabel.pods.output
+                forward_to = [loki.write.lab.receiver]
+              }
+
+              // --- Host journal: platform units + kernel (AppArmor DENIED lines) only ---
+              loki.relabel "journal" {
+                forward_to = []
+                rule {
+                  source_labels = ["__journal__systemd_unit", "__journal__transport"]
+                  separator     = ";"
+                  regex         = "(k3s|k3s-agent|ssh|tailscaled|lab-.*)\\.service;.*|.*;kernel"
+                  action        = "keep"
+                }
+                rule {
+                  source_labels = ["__journal__systemd_unit"]
+                  target_label  = "unit"
+                }
+                rule {
+                  source_labels = ["__journal__hostname"]
+                  target_label  = "node"
+                }
+                rule {
+                  source_labels = ["__journal__transport"]
+                  target_label  = "transport"
+                }
+                rule {
+                  source_labels = ["__journal_priority_keyword"]
+                  target_label  = "level"
+                }
+              }
+
+              loki.source.journal "host" {
+                path          = "/var/log/journal"
+                max_age       = "12h"
+                relabel_rules = loki.relabel.journal.rules
+                labels        = {job = "journal"}
+                forward_to    = [loki.write.lab.receiver]
+              }
+
+              // --- Kubernetes events (cluster-wide; Loki keeps one copy of identical lines) ---
+              loki.source.kubernetes_events "events" {
+                job_name   = "events"
+                log_format = "logfmt"
+                forward_to = [loki.write.lab.receiver]
+              }
+
+              loki.write "lab" {
+                endpoint {
+                  url = "http://loki.observability.svc.cluster.local:3100/loki/api/v1/push"
+                }
+              }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability-agents
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false          # the namespaces app owns observability-agents

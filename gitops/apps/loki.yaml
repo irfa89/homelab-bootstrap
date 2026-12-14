@@ -1,0 +1,78 @@
+# Loki (doc 19 O2, rollout step 4): ONE monolithic instance, filesystem storage on a 10Gi local-path PVC on
+# um890, 7 days retention (compactor). No gateway, no memcached caches, no canary/tests - a single small
+# lab instance. Chart moved to grafana-community (Mar 2026); "SingleBinary" is now "Monolithic".
+#
+# Logs arrive from Alloy (gitops/apps/alloy.yaml); Grafana reads them through the "Loki" datasource
+# (kube-prometheus-stack.yaml). No UI of its own and nothing on the LAN: Service loki:3100 is ClusterIP.
+# Check without port-forward:
+#   kubectl get --raw /api/v1/namespaces/observability/services/loki:3100/proxy/ready
+#
+# First sync is manual (no "automated" yet) - same pattern as kube-prometheus-stack on Dec 14.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://grafana-community.github.io/helm-charts
+    chart: loki
+    targetRevision: 22.1.0           # 2026-12-14; Loki 3.7.11
+    helm:
+      releaseName: loki
+      valuesObject:
+        deploymentMode: Monolithic
+        loki:
+          auth_enabled: false          # one tenant; only Alloy (push) and Grafana (query) talk to it, in-cluster
+          commonConfig:
+            replication_factor: 1
+          storage:
+            type: filesystem           # chunks + rules under /var/loki on the PVC (defaults)
+          schemaConfig:
+            configs:
+              - from: "2026-12-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index: {prefix: index_, period: 24h}
+          limits_config:
+            retention_period: 168h     # 7 days (doc 19 O5); enforced by the compactor below
+          compactor:
+            retention_enabled: true
+            delete_request_store: filesystem
+            working_directory: /var/loki/compactor
+          analytics:
+            reporting_enabled: false   # self-hosted: no phoning home
+          podSecurityContext:          # merged with the chart's (uid 10001, fsGroup, seccomp)
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+        singleBinary:
+          replicas: 1
+          sidecar: false               # no Loki rules (alerts live in Prometheus, step 5)
+          priorityClassName: lab-platform
+          nodeSelector: {lab/tier: main}
+          resources:
+            requests: {memory: 300Mi, cpu: 50m}
+            limits: {memory: 768Mi}    # GOMEMLIMIT is set from it (chart default factor 0.85)
+          persistence:
+            enabled: true
+            size: 10Gi                 # local-path (default StorageClass) on um890
+        # The other deployment modes' components: none.
+        write: {replicas: 0}
+        read: {replicas: 0}
+        backend: {replicas: 0}
+        gateway: {enabled: false}      # Alloy and Grafana use Service loki:3100 directly
+        chunksCache: {enabled: false}  # memcached would reserve GBs; not worth it at lab volume
+        resultsCache: {enabled: false}
+        lokiCanary: {enabled: false}
+        test: {enabled: false}
+        monitoring:
+          serviceMonitor: {enabled: true}   # Loki's own metrics -> Prometheus (also proves it's up)
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false          # the namespaces app owns observability
