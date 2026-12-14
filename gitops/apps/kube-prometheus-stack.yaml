@@ -38,8 +38,8 @@ spec:
           priorityClassName: lab-platform
           nodeSelector: {lab/tier: main}
           resources:
-            requests: {memory: 128Mi, cpu: 20m}
-            limits: {memory: 384Mi}
+            requests: {memory: 256Mi, cpu: 20m}
+            limits: {memory: 512Mi}
           securityContext:
             runAsNonRoot: true
             runAsUser: 472
@@ -49,8 +49,8 @@ spec:
             appArmorProfile: {type: Localhost, localhostProfile: lab-container}
           sidecar:
             resources:
-              requests: {memory: 32Mi, cpu: 5m}
-              limits: {memory: 96Mi}
+              requests: {memory: 64Mi, cpu: 5m}
+              limits: {memory: 256Mi}
           grafana.ini:
             server:
               root_url: https://grafana.tail5d6999.ts.net
