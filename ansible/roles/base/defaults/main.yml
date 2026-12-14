@@ -17,3 +17,10 @@ base_packages:
   - usbutils
   - vim
   - wget
+
+# Kernel limits (2026-12-14): Kubernetes + Alloy + the Grafana/Loki sidecars each open inotify instances as root;
+# Ubuntu's default fs.inotify.max_user_instances (128) ran out on um890 right after Alloy started
+# ("Failed to allocate directory watch: Too many open files" from systemctl). Common k8s node values.
+base_sysctl:
+  fs.inotify.max_user_instances: 1024
+  fs.inotify.max_user_watches: 524288

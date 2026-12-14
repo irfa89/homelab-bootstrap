@@ -12,3 +12,8 @@
 - name: Isolate multi-user.target
   ansible.builtin.command: systemctl isolate multi-user.target   # noqa: command-instead-of-module
   changed_when: true
+
+- name: Apply kernel settings
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/60-lab.conf
+  changed_when: true
+  when: not ansible_check_mode

@@ -1,0 +1,26 @@
+# Kernel settings for every lab machine (base_sysctl in defaults). One file, applied at once and at boot.
+- name: Kernel settings
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/60-lab.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/base) - edits are overwritten.
+      {% for key, value in base_sysctl.items() %}
+      {{ key }} = {{ value }}
+      {% endfor %}
+  notify: Apply kernel settings
+
+- name: Apply kernel settings now
+  ansible.builtin.meta: flush_handlers
+
+- name: Kernel settings are live
+  ansible.builtin.command: sysctl -n {{ item.key }}
+  register: base_sysctl_live
+  changed_when: false
+  failed_when: base_sysctl_live.stdout | trim != item.value | string
+  loop: "{{ base_sysctl | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} = {{ item.value }}"
+  when: not ansible_check_mode
