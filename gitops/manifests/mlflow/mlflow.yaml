@@ -1,7 +1,11 @@
 # MLflow 3 at https://mlflow.tail5d6999.ts.net (in-cluster: mlflow.observability.svc.cluster.local:5000): traces for every LangChain/LangGraph call, plus experiments.
 # Run data in Postgres (database mlflow); artifacts on a volume on the UM890.
-# The first start takes 1-2 minutes (it installs the Postgres driver).
-# allowed-hosts "*" is fine here: the service is only reachable on your LAN and tailnet.
+# The first start takes 1-2 minutes (it installs the Postgres driver) — a custom image with the
+# driver baked in is planned (Phase 3; removes the runtime pip install).
+# Server-side job execution is OFF (2026-12-14): MLflow 3 starts a job runner + ~8 Huey consumers
+# (~1.6 GiB) for GenAI server jobs (online scoring, UI-started judges) that the lab doesn't use.
+# Turn it back on (and raise the memory budget) if the vault assistant's evals need server jobs.
+# allowed-hosts "*": tailnet-only since 2026-12-10 (no LAN port); to be narrowed in its own commit (Finding 26).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -42,10 +46,13 @@ spec:
             - |
               pip install --no-cache-dir --quiet "psycopg[binary]" && \
               exec mlflow server \
-                --host 0.0.0.0 --port 5000 --workers 2 \
+                --host 0.0.0.0 --port 5000 --workers 1 \
                 --backend-store-uri "$MLFLOW_BACKEND_STORE_URI" \
                 --artifacts-destination /mlartifacts --serve-artifacts \
                 --allowed-hosts "*"
+          env:
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION   # see header
+              value: "false"
           envFrom:
             - secretRef:
                 name: mlflow-env
@@ -59,8 +66,8 @@ spec:
           volumeMounts:
             - {name: artifacts, mountPath: /mlartifacts}
           resources:
-            requests: {memory: 512Mi}
-            limits: {memory: 3Gi}
+            requests: {memory: 768Mi}    # measured ~2.1 GiB with jobs on + 2 workers; expect ~0.5-0.6 GiB now
+            limits: {memory: 3Gi}        # lower to 1536Mi in a follow-up once the new usage is measured
       volumes:
         - name: artifacts
           persistentVolumeClaim:
