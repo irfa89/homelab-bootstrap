@@ -13,6 +13,10 @@ firewall_former_peer_ips: >-
 firewall_kuma_port: "3001"
 firewall_kuma_clients: >-
   {{ groups['k3s'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}
+# Every k3s node's LAN address. On a host outside k3s (pi4), the flannel/kubelet rules that allowed these
+# addresses are removed (Finding 24: left behind when pi4 left k3s on 2026-12-13).
+firewall_k3s_ips: >-
+  {{ groups['k3s'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}
 firewall_lan_ip: "{{ ansible_facts['default_ipv4']['address'] }}"
 firewall_lan_cidr: "{{ ansible_facts['default_ipv4']['network'] }}/{{ ansible_facts['default_ipv4']['prefix'] }}"
 firewall_peer_ips: >-
