@@ -61,7 +61,8 @@
     state: directory
     owner: root
     group: root
-    mode: "0755"   # as the k3s pod left it; tighten once the Kuma process uid is known
+    mode: "0700"   # Kuma (Docker) and lab-backup-kuma both run as root (checked 2026-12-13);
+                   # kuma.db holds the login hash + push tokens — no other local user may read it (Finding 25)
 
 - name: Kuma — compose directory
   ansible.builtin.file:
