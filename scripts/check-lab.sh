@@ -112,6 +112,9 @@ check "MLflow API answers a pod by Service name" "--allowed-hosts in gitops/mani
   probe_pod um890 wget -q -T 10 -O /dev/null "http://mlflow.observability.svc.cluster.local:5000$MLFLOW_API"
 check "MLflow refuses a foreign Host header (negative)" "--allowed-hosts must not be \"*\"" \
   negate probe_pod um890 wget -q -T 10 -O /dev/null --header "Host: rebind.example" "http://mlflow.observability.svc.cluster.local:5000$MLFLOW_API"
+# Prometheus (doc 19): every scrape target UP, read through the API server's service proxy (no port-forward).
+check "Prometheus: every scrape target is up" "kubectl -n observability port-forward svc/kps-prometheus 9090:9090 -> http://localhost:9090/targets" \
+  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/targets?state=active' | jq -e '(.data.activeTargets | length) > 0 and all(.data.activeTargets[]; .health == \"up\")'"
 check "Uptime Kuma (https://kuma.$TS)" "ssh -t pi4 sudo docker compose -f /etc/lab-kuma/compose.yaml ps" \
   curl -fsS -m 10 -o /dev/null "https://kuma.$TS"
 check "Kuma reached through the cluster Service (pods -> pi4 LAN, the pg-backup + probe path)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
@@ -125,7 +128,7 @@ check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kube
 echo "LAN exposure (negative)"
 # Phase 2 W1 step 6c: the UIs are ClusterIP; no node may answer on their old LAN ports.
 LAN_IPS=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{end}' 2>/dev/null)
-for port in 80 443 3001 4000 5000 8443; do   # 80/443: Traefik, off since Finding 17
+for port in 80 443 3001 4000 5000 8443 9100; do   # 80/443: Traefik, off since Finding 17; 9100: node-exporter (k3s peers only)
   check "port $port closed on every node's LAN IP ($LAN_IPS)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
     bash -c "[ -n '$LAN_IPS' ] && for ip in $LAN_IPS; do ! timeout 3 bash -c \"</dev/tcp/\$ip/$port\" 2>/dev/null || exit 1; done"
 done

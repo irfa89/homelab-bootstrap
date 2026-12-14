@@ -56,6 +56,7 @@ firewall_rules_pods:
 firewall_rules_peer:
   - {comment: flannel wireguard, port: "51820", proto: udp}
   - {comment: kubelet, port: "10250", proto: tcp}
+  - {comment: node-exporter, port: "9100", proto: tcp}   # Prometheus on um890 scrapes inspiron (doc 19)
 
 # Retired with flannel's VXLAN backend (2026-12-14): removed wherever they are found.
 firewall_rules_pods_retired:

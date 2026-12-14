@@ -75,3 +75,19 @@ metadata:
     pod-security.kubernetes.io/audit-version: latest
   annotations:
     argocd.argoproj.io/sync-options: Prune=false
+---
+# Agents that need the host (node-exporter now; Alloy in doc 19 step 4): hostNetwork, hostPID, host paths.
+# enforce PRIVILEGED for this namespace only; warn/audit baseline keep the exceptions visible.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability-agents
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: baseline
+    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/audit: baseline
+    pod-security.kubernetes.io/audit-version: latest
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false

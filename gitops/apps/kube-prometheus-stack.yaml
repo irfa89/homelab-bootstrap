@@ -1,0 +1,153 @@
+# Prometheus (Phase 2, doc 19 rollout step 1): operator, Prometheus, Alertmanager, kube-state-metrics,
+# node-exporter. NO Grafana yet (step 2), no Loki (step 4), no rules (step 5).
+#
+# First sync is MANUAL: no "automated" below until the first sync is reviewed and checked (then a
+# follow-up commit adds it). Sync: Argo CD UI -> kube-prometheus-stack -> Sync, or
+#   kubectl -n argocd patch application kube-prometheus-stack --type merge \
+#     -p '{"operation":{"sync":{"syncOptions":["ServerSideApply=true","CreateNamespace=false"]}}}'
+#
+# Names: fullnameOverride "kps" -> Services kps-prometheus (9090), kps-alertmanager (9093).
+# UIs (ClusterIP only): kubectl -n observability port-forward svc/kps-prometheus 9090:9090
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 96.2.1           # 2026-12-14; operator v0.95.2
+    helm:
+      releaseName: kps
+      valuesObject:
+        fullnameOverride: kps
+        crds:
+          enabled: true
+        grafana:
+          enabled: false             # step 2
+        defaultRules:
+          create: false              # doc 19 §6: only the lab's own rules (step 5)
+        # k3s runs these inside one process and doesn't expose their metrics endpoints (doc 19 O11).
+        kubeControllerManager: {enabled: false}
+        kubeScheduler: {enabled: false}
+        kubeProxy: {enabled: false}
+        kubeEtcd: {enabled: false}     # k3s uses SQLite
+        windowsMonitoring: {enabled: false}
+        nodeExporter:
+          operatingSystems:
+            aix: {enabled: false}
+            darwin: {enabled: false}
+
+        prometheusOperator:
+          priorityClassName: lab-platform
+          nodeSelector: {lab/tier: main}
+          resources:
+            requests: {memory: 64Mi, cpu: 20m}
+            limits: {memory: 128Mi}
+          securityContext:
+            fsGroup: 65534
+            runAsGroup: 65534
+            runAsNonRoot: true
+            runAsUser: 65534
+            seccompProfile: {type: RuntimeDefault}
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+          # No admission webhook (its cert comes from Helm-hook Jobs); rules get checked with promtool
+          # before commit instead. TLS on the operator's own endpoint needs that cert, so off too.
+          admissionWebhooks: {enabled: false}
+          tls: {enabled: false}
+          prometheusConfigReloader:
+            resources:
+              requests: {memory: 16Mi, cpu: 5m}
+              limits: {memory: 32Mi}
+
+        prometheus:
+          prometheusSpec:
+            retention: 7d
+            retentionSize: 8GB
+            scrapeInterval: 30s
+            evaluationInterval: 30s
+            priorityClassName: lab-platform
+            nodeSelector: {lab/tier: main}
+            resources:
+              requests: {memory: 800Mi, cpu: 100m}
+              limits: {memory: 1536Mi}
+            securityContext:
+              runAsGroup: 2000
+              runAsNonRoot: true
+              runAsUser: 1000
+              fsGroup: 2000
+              seccompProfile: {type: RuntimeDefault}
+              appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+            # Pick up every ServiceMonitor/PodMonitor/rule in the cluster, not only this release's.
+            ruleSelectorNilUsesHelmValues: false
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+            scrapeConfigSelectorNilUsesHelmValues: false
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: local-path
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests: {storage: 15Gi}
+
+        alertmanager:
+          # No notifications (Shariq, 2026-12-13). Everything goes to "null"; step 5 routes only the
+          # Watchdog to a Kuma push monitor.
+          config:
+            route:
+              receiver: "null"
+              group_by: [alertname]
+              routes: []
+            receivers:
+              - name: "null"
+            inhibit_rules: []
+          alertmanagerSpec:
+            priorityClassName: lab-platform
+            nodeSelector: {lab/tier: main}
+            resources:
+              requests: {memory: 32Mi, cpu: 10m}
+              limits: {memory: 64Mi}
+            securityContext:
+              runAsGroup: 2000
+              runAsNonRoot: true
+              runAsUser: 1000
+              fsGroup: 2000
+              seccompProfile: {type: RuntimeDefault}
+              appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+
+        kube-state-metrics:
+          priorityClassName: lab-platform
+          nodeSelector: {lab/tier: main}
+          resources:
+            requests: {memory: 48Mi, cpu: 10m}
+            limits: {memory: 128Mi}
+          securityContext:
+            enabled: true
+            runAsGroup: 65534
+            runAsUser: 65534
+            fsGroup: 65534
+            runAsNonRoot: true
+            seccompProfile: {type: RuntimeDefault}
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+
+        # node-exporter needs hostNetwork/hostPID/host paths -> its own privileged namespace (doc 19 O12).
+        # It listens on every node IP :9100; UFW lets only the other k3s node in (firewall role).
+        prometheus-node-exporter:
+          namespaceOverride: observability-agents
+          priorityClassName: lab-platform
+          resources:
+            requests: {memory: 32Mi, cpu: 10m}
+            limits: {memory: 64Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false          # the namespaces app owns observability + observability-agents
+      - ServerSideApply=true           # the Prometheus CRDs are too large for client-side apply
