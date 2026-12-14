@@ -9,13 +9,13 @@ the age key that opens them is on the Aurora and in Bitwarden, never in Git or t
 | Service | Address | What it's for |
 | --- | --- | --- |
 | Argo CD | https://argocd.tail5d6999.ts.net | Deploys everything from this repo |
-| Postgres 18 + pgvector | um890:5432 (db `app`) | App data and RAG vectors |
-| Valkey | um890:6379 | Cache, queues, LangGraph checkpoints |
-| Qdrant | http://um890:6333 | Vector database |
-| Neo4j | http://um890:7474, bolt://um890:7687 | Knowledge graphs / GraphRAG |
+| Postgres 18 + pgvector | in-cluster only: `pg-rw.data.svc.cluster.local:5432` (db `app`); from the Aurora `kubectl -n data port-forward svc/pg-rw 5432:5432` | App data and RAG vectors |
+| Valkey | in-cluster only: `valkey.data.svc.cluster.local:6379`; from the Aurora `kubectl -n data port-forward svc/valkey 6379:6379` | Cache, queues, LangGraph checkpoints |
+| ~~Qdrant~~ | parked 2026-12-07 | Vector database (pgvector covers it) |
+| ~~Neo4j~~ | parked 2026-12-07 | Knowledge graphs / GraphRAG (Phase 5 option) |
 | LiteLLM | https://litellm.tail5d6999.ts.net/v1 | One address for all models: `local-chat`, `cloud-chat`, `embed` |
 | MLflow | https://mlflow.tail5d6999.ts.net | Traces of every AI call, experiments |
-| Uptime Kuma | https://kuma.tail5d6999.ts.net | Alerts when something is down (runs on the Pi) |
+| Uptime Kuma | https://kuma.tail5d6999.ts.net | Status of every service and backup; checked each morning, no notifications (Docker on pi4, outside k3s) |
 | ~~rag-starter~~ | parked 2026-12-07 | Demo app; code in `apps/rag-starter/`, manifests in `gitops/optional/` |
 
 Chat models run on the GPUs (Aurora `192.168.68.204`, laptop `100.83.96.0`); embeddings run on
