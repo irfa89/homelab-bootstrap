@@ -6,7 +6,7 @@
 # to Loki at loki.observability:3100. pi4 logs: later (doc 19 O10).
 #
 # Journal positions live on the node (/var/lib/lab-alloy), so a restart doesn't re-send old lines.
-# First sync is manual (no "automated" yet).
+# First sync was manual (2026-12-14), automated since the follow-up commit.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -114,17 +114,27 @@ spec:
               }
 
               // --- Host journal: platform units + kernel (AppArmor DENIED lines) only ---
+              // A unit's own output has _SYSTEMD_UNIT=<unit>. systemd's lines ABOUT a unit (Started, Finished,
+              // Failed with result ...) come from PID 1: _SYSTEMD_UNIT=init.scope, UNIT=<unit>. Keep both, label
+              // both unit=<unit> - "journalctl -u" shows both too.
               loki.relabel "journal" {
                 forward_to = []
                 rule {
-                  source_labels = ["__journal__systemd_unit", "__journal__transport"]
+                  source_labels = ["__journal__systemd_unit", "__journal_unit", "__journal__transport"]
                   separator     = ";"
-                  regex         = "(k3s|k3s-agent|ssh|tailscaled|lab-.*)\\.service;.*|.*;kernel"
+                  regex         = "(k3s|k3s-agent|ssh|tailscaled|lab-.*)\\.service;.*;.*|init\\.scope;(k3s|k3s-agent|ssh|tailscaled|lab-.*)\\.service;.*|.*;.*;kernel"
                   action        = "keep"
                 }
                 rule {
                   source_labels = ["__journal__systemd_unit"]
                   target_label  = "unit"
+                }
+                rule {
+                  source_labels = ["__journal__systemd_unit", "__journal_unit"]
+                  separator     = ";"
+                  regex         = "init\\.scope;(.+)"
+                  target_label  = "unit"
+                  replacement   = "$1"
                 }
                 rule {
                   source_labels = ["__journal__hostname"]
@@ -164,5 +174,8 @@ spec:
     server: https://kubernetes.default.svc
     namespace: observability-agents
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - CreateNamespace=false          # the namespaces app owns observability-agents

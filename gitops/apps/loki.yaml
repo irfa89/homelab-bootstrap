@@ -7,7 +7,7 @@
 # Check without port-forward:
 #   kubectl get --raw /api/v1/namespaces/observability/services/loki:3100/proxy/ready
 #
-# First sync is manual (no "automated" yet) - same pattern as kube-prometheus-stack on Dec 14.
+# First sync was manual (2026-12-14), automated since the follow-up commit.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -74,5 +74,8 @@ spec:
     server: https://kubernetes.default.svc
     namespace: observability
   syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
     syncOptions:
       - CreateNamespace=false          # the namespaces app owns observability
