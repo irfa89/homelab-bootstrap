@@ -1,0 +1,25 @@
+# Lab-owned objects around the monitoring stack (doc 19): the Grafana Ingress now; later the pi4
+# ScrapeConfig (step 3) and the lab's PrometheusRules (step 5). The charts themselves live in
+# kube-prometheus-stack.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: observability
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfa89/homelab-bootstrap.git
+    targetRevision: main
+    path: gitops/manifests/observability
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false

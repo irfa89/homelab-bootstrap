@@ -24,8 +24,47 @@ spec:
         fullnameOverride: kps
         crds:
           enabled: true
+        # Grafana (doc 19 step 2): stateless (no PVC) - dashboards and the Prometheus datasource come from
+        # this chart; the admin login from Secret observability/grafana-admin (secrets/grafana.sops.yaml).
+        # UI only at https://grafana.tail5d6999.ts.net (Ingress in gitops/manifests/observability).
         grafana:
-          enabled: false             # step 2
+          enabled: true
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
+          persistence: {enabled: false}
+          testFramework: {enabled: false}
+          priorityClassName: lab-platform
+          nodeSelector: {lab/tier: main}
+          resources:
+            requests: {memory: 128Mi, cpu: 20m}
+            limits: {memory: 384Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 472
+            runAsGroup: 472
+            fsGroup: 472
+            seccompProfile: {type: RuntimeDefault}
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+          sidecar:
+            resources:
+              requests: {memory: 32Mi, cpu: 5m}
+              limits: {memory: 96Mi}
+          grafana.ini:
+            server:
+              root_url: https://grafana.tail5d6999.ts.net
+            security:
+              cookie_secure: true
+              disable_gravatar: true
+            users:
+              allow_sign_up: false
+            auth.anonymous:
+              enabled: false
+            analytics:                       # self-hosted: no phoning home
+              reporting_enabled: false
+              check_for_updates: false
+              check_for_plugin_updates: false
         defaultRules:
           create: false              # doc 19 §6: only the lab's own rules (step 5)
         # k3s runs these inside one process and doesn't expose their metrics endpoints (doc 19 O11).

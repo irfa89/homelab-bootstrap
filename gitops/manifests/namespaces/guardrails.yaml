@@ -137,7 +137,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: quota
-  namespace: observability   # MLflow 512Mi; Prometheus 800+16, Alertmanager 32+16, operator 64, KSM 48 (Dec 14); Grafana/Loki next
+  namespace: observability   # MLflow 512Mi; Prometheus 800+16, Alertmanager 32+16, operator 64, KSM 48, Grafana 128+2x32 (Dec 14); Loki next
 spec:
   hard:
     requests.memory: 3Gi
