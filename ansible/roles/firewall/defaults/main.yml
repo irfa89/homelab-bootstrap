@@ -1,5 +1,18 @@
 # Addresses come from facts and the inventory, so no node IP is written here.
-firewall_peers: "{{ groups['k3s'] | difference([inventory_hostname]) }}"
+# k3s nodes peer with each other; a host outside k3s (the appliance, pi4) has no k3s peers.
+firewall_in_k3s: "{{ inventory_hostname in groups['k3s'] }}"
+firewall_peers: "{{ groups['k3s'] | difference([inventory_hostname]) if firewall_in_k3s else [] }}"
+# Machines whose facts the rules need: every k3s node and every appliance, except this one.
+firewall_fact_hosts: "{{ (groups['k3s'] + groups['appliance']) | unique | difference([inventory_hostname]) }}"
+# Former k3s nodes (pi4 since Phase 2 W1): their flannel/kubelet rules are removed from the k3s nodes.
+firewall_former_peers: "{{ groups['appliance'] | difference(groups['k3s']) }}"
+firewall_former_peer_ips: >-
+  {{ firewall_former_peers | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}
+# Uptime Kuma on the appliance: only the k3s nodes (the Tailscale proxies and the probe/backup pods, whose
+# traffic leaves through their node's LAN address) may reach it on the LAN.
+firewall_kuma_port: "3001"
+firewall_kuma_clients: >-
+  {{ groups['k3s'] | map('extract', hostvars, ['ansible_facts', 'default_ipv4', 'address']) | list }}
 firewall_lan_ip: "{{ ansible_facts['default_ipv4']['address'] }}"
 firewall_lan_cidr: "{{ ansible_facts['default_ipv4']['network'] }}/{{ ansible_facts['default_ipv4']['prefix'] }}"
 firewall_peer_ips: >-
@@ -12,11 +25,9 @@ firewall_pod_cidr: 10.42.0.0/16          # k3s default
 firewall_rollback_after: 10min
 
 # New connections between pods, through FORWARD. Together they cross every node, and "to" is a node
-# that the pod is pinned to. "from" needs a k3s svclb pod (its image has nc), so it can't be pi4.
+# that the pod is pinned to. "from" needs a k3s svclb pod (its image has nc). pi4 left k3s, so only inspiron -> um890 is left.
 firewall_pod_checks:
   - {from: inspiron, to: um890, namespace: data, label: cnpg.io/cluster=pg, port: 5432}
-  - {from: inspiron, to: pi4, namespace: observability, label: app=uptime-kuma, port: 3001}
-  - {from: um890, to: pi4, namespace: observability, label: app=uptime-kuma, port: 3001}
 
 # NOT filtered here: LoadBalancer and NodePort services. Since Phase 2 W1 step 6c only Traefik (80/443) is left;
 # the UIs are ClusterIP behind the Tailscale operator.
@@ -30,6 +41,9 @@ firewall_rules_common:
   - {comment: ssh from the LAN, from_ip: "{{ firewall_lan_cidr }}", port: "22", proto: tcp}
   - {comment: everything from the tailnet, interface: tailscale0}
   - {comment: tailscale direct connections, port: "41641", proto: udp}
+
+# Pod network: only on k3s nodes; removed from a host that left k3s.
+firewall_rules_pods:
   - {comment: pods on this node, interface: cni0, from_ip: "{{ firewall_pod_cidr }}"}
   - {comment: pods on other nodes, interface: flannel.1, from_ip: "{{ firewall_pod_cidr }}"}
 

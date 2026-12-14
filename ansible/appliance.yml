@@ -1,4 +1,4 @@
-# Appliance (pi4): restic REST server for all backups, and the nightly backup of Uptime Kuma.
+# Appliance (pi4, outside k3s): restic REST server for all backups, Uptime Kuma (Docker) and its nightly backup.
 #   Preview: ansible-playbook appliance.yml -K --check --diff
 #   Apply:   ansible-playbook appliance.yml -K --diff
 # Needs secrets/hosts/backup.sops.yaml (scripts/new-backup-secrets.sh).

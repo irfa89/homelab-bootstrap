@@ -1,9 +1,10 @@
 # patch.yml — monthly patching for the k3s nodes (doc 17, Phase 1 #2).
 # The sequence done by hand on Dec 6–7, with the checks that were done by eye:
 #   0. pre-flight: every node Ready, else stop
-#   1. agents one at a time (inspiron, pi4): drain -> apt dist-upgrade -> [Pi: trial-boot
-#      cmdline check] -> reboot decision (tasks/reboot_decision.yml) -> reboot if needed
-#      -> node Ready -> memory cgroup -> uncordon
+#   1. agents one at a time (inspiron): drain -> apt dist-upgrade -> reboot decision
+#      (tasks/reboot_decision.yml) -> reboot if needed -> node Ready -> memory cgroup -> uncordon
+#   1b. appliance outside k3s (pi4, since Phase 2 W1): apt -> [trial-boot check] -> reboot decision
+#      -> reboot if needed -> REST server + Uptime Kuma answer again. Kuma is down while it reboots.
 #   2. server last (um890, no drain possible): apt -> reboot decision -> reboot if needed -> API + node Ready
 #      -> Postgres Ready   (control plane + Postgres down ~3–5 min)
 #   3. acceptance: scripts/check-lab.sh must end in "0 FAIL" (retried: MLflow starts slowly)
@@ -104,6 +105,69 @@
       delegate_to: localhost
       become: false
       changed_when: true
+
+    - name: Kernel after
+      ansible.builtin.command: uname -r
+      register: kernel_after
+      changed_when: false
+      check_mode: false
+
+    - name: Summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: kernel {{ kernel_before.stdout }} -> {{ kernel_after.stdout }};
+          apt changed={{ apt_result.changed }};
+          rebooted={{ patch_reboot }} ({{ patch_reboot_reasons | join(', ') or '-' }})
+
+- name: 1b · Appliance outside k3s (pi4) — backups store + Uptime Kuma
+  hosts: appliance:!k3s
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  environment:
+    NEEDRESTART_MODE: l   # list only: services restart through the reboot decision, not by apt
+  vars:
+    force_reboot: false
+  tasks:
+    - name: Kernel before
+      ansible.builtin.command: uname -r
+      register: kernel_before
+      changed_when: false
+      check_mode: false
+
+    - name: Apt dist-upgrade + autoremove
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: dist
+        autoremove: true
+      register: apt_result
+
+    # A pending Pi trial boot ("next reboot will boot twice") needs no check here: without k3s the memory
+    # cgroup flags in its cmdline.txt no longer matter. The longer reboot timeout covers the double boot.
+    - name: Reboot decision (reboot-required, needrestart, force_reboot)
+      ansible.builtin.import_tasks: tasks/reboot_decision.yml
+
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 900          # the Pi's trial boot boots twice (~100 s)
+        post_reboot_delay: 15
+      when: patch_reboot | bool
+
+    - name: REST server is running
+      ansible.builtin.command: systemctl is-active lab-rest-server   # noqa: command-instead-of-module
+      changed_when: false
+      check_mode: false
+
+    - name: Uptime Kuma answers
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3001/
+        status_code: [200, 302]
+        follow_redirects: none
+      register: kuma_answer
+      retries: 24
+      delay: 5
+      until: kuma_answer is succeeded
+      when: not ansible_check_mode
 
     - name: Kernel after
       ansible.builtin.command: uname -r

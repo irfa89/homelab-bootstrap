@@ -35,10 +35,8 @@ pod_to_pod() { # pod_to_pod <from node> <to node> <namespace> <label> <port>
   ip=$(kubectl -n "$3" get pods -l "$4" --field-selector "spec.nodeName=$2,status.phase=Running" -o jsonpath='{.items[0].status.podIP}')
   [[ -n $probe && -n $ip ]] && kubectl -n kube-system exec "$probe" -- nc -z -w 3 "$ip" "$5"
 }
-check "pod on inspiron -> pod on um890 (Postgres)" "ssh inspiron 'ip route | grep flannel' (2 routes expected; none: restart k3s-agent)" \
+check "pod on inspiron -> pod on um890 (Postgres)" "ssh inspiron 'ip route | grep flannel' (1 route expected since pi4 left k3s; none: restart k3s-agent)" \
   pod_to_pod inspiron um890 data cnpg.io/cluster=pg 5432
-check "pod on inspiron -> pod on pi4 (Uptime Kuma)" "ssh inspiron 'ip route | grep flannel' (2 routes expected; none: restart k3s-agent)" \
-  pod_to_pod inspiron pi4 observability app=uptime-kuma 3001
 
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
@@ -98,8 +96,13 @@ check "local-chat answers (Aurora GPU)" "is 'ollama pull qwen3:8b' done on the A
 echo "Observability"
 check "MLflow (https://mlflow.$TS)" "kubectl -n observability logs deploy/mlflow (first start takes 1-2 min)" \
   curl -fsS -m 10 "https://mlflow.$TS/health"
-check "Uptime Kuma (https://kuma.$TS)" "kubectl -n observability get pods -o wide" \
+check "Uptime Kuma (https://kuma.$TS)" "ssh -t pi4 sudo docker compose -f /etc/lab-kuma/compose.yaml ps" \
   curl -fsS -m 10 -o /dev/null "https://kuma.$TS"
+check "Kuma reached through the cluster Service (pods -> pi4 LAN, the pg-backup + probe path)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
+  kubectl -n data run kuma-path-probe --rm -i --quiet --restart=Never --image=busybox:1.37 \
+    --overrides='{"spec":{"nodeSelector":{"lab/tier":"main"},"automountServiceAccountToken":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":["wget","-q","-T","10","-O","/dev/null","http://uptime-kuma.observability.svc.cluster.local:3001/"],"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
+check "pi4 is not a k3s node (appliance outside the cluster)" "doc 17: Pi leaves k3s" \
+  bash -c "! kubectl get node pi4 >/dev/null 2>&1"
 check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kubectl -n tailscale get pods" \
   curl -fsS -m 10 -o /dev/null "https://argocd.$TS/healthz"
 
@@ -115,11 +118,14 @@ check "no LoadBalancer Service except Traefik" "kubectl get svc -A --field-selec
 
 echo "Backups"
 BACKUP_IP=$(tailscale ip -4 pi4 2>/dev/null)
-PI4_LAN=$(kubectl get node pi4 -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)
+# pi4 is not a node any more: its LAN address is the one the Kuma EndpointSlice points at.
+PI4_LAN=$(kubectl -n observability get endpointslice uptime-kuma-pi4 -o jsonpath='{.endpoints[0].addresses[0]}' 2>/dev/null)
 check "REST server asks for a login (tailnet)" "ssh pi4 systemctl status lab-rest-server" \
   bash -c "[ \"\$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://$BACKUP_IP:8000/pg/config)\" = 401 ]"
 check "REST server NOT on the LAN (pi4:8000 closed)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/8000' 2>/dev/null"
+check "Kuma NOT open to the LAN (pi4:3001 closed to the Aurora)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
+  bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/3001' 2>/dev/null"
 check "Postgres backup succeeded in the last 26 h" "kubectl -n data get cronjob,job" \
   bash -c "kubectl -n data get cronjob pg-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
 for job in um890:k3s pi4:kuma; do

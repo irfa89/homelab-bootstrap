@@ -5,7 +5,7 @@
   delegate_to: "{{ item }}"
   delegate_facts: true
   become: false
-  loop: "{{ firewall_peers }}"
+  loop: "{{ firewall_fact_hosts }}"
 
 # On a fresh machine k3s is not installed yet, so there is no pod network to check.
 - name: Pod network works before the change (a preview only reports it)

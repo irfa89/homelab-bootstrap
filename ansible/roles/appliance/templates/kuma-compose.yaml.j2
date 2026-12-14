@@ -1,0 +1,18 @@
+# {{ ansible_managed }} — roles/appliance (Uptime Kuma outside k3s).
+# Host network: Kuma resolves the tailnet names (https://*.tail5d6999.ts.net) through the host's resolver,
+# and Docker needs no iptables rules (daemon.json: "iptables": false). UFW decides who reaches port {{ appliance_kuma_port }}.
+name: lab-kuma
+services:
+  uptime-kuma:
+    image: {{ appliance_kuma_image }}
+    container_name: uptime-kuma
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      UPTIME_KUMA_PORT: "{{ appliance_kuma_port }}"
+      TZ: America/New_York
+    volumes:
+      - {{ appliance_kuma_data }}:/app/data
+    mem_limit: {{ appliance_kuma_memory }}
+    stop_grace_period: 30s
+    # healthcheck: the image's own (Dockerfile HEALTHCHECK); compose --wait waits for it.

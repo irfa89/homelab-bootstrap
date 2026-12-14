@@ -1,48 +1,10 @@
-# Uptime Kuma on the Pi 4 at https://kuma.tail5d6999.ts.net (in-cluster: uptime-kuma.observability.svc.cluster.local:3001).
-# Data lives on the Pi's SSD in /var/lib/uptime-kuma (hostPath: local-path can't run on the tainted Pi).
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: uptime-kuma
-  namespace: observability
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels: {app: uptime-kuma}
-  template:
-    metadata:
-      labels: {app: uptime-kuma}
-    spec:
-      priorityClassName: lab-platform
-      securityContext:
-        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
-      nodeSelector:
-        lab/tier: arm
-      tolerations:
-        - key: lab/arch
-          operator: Equal
-          value: arm64
-          effect: NoSchedule
-      containers:
-        - name: uptime-kuma
-          image: louislam/uptime-kuma:2.5.13
-          ports:
-            - containerPort: 3001
-          readinessProbe:
-            tcpSocket: {port: 3001}
-            initialDelaySeconds: 20
-          volumeMounts:
-            - {name: data, mountPath: /app/data}
-          resources:
-            requests: {memory: 128Mi}
-            limits: {memory: 512Mi}
-      volumes:
-        - name: data
-          hostPath:
-            path: /var/lib/uptime-kuma
-            type: DirectoryOrCreate
+# Uptime Kuma runs on the Pi 4 OUTSIDE k3s (Docker Compose, Ansible role appliance; Phase 2 W1 "Pi leaves k3s").
+# It watches the cluster from outside, so it must not depend on it. Data: /var/lib/uptime-kuma on the Pi's SSD.
+# What stays here: the Service + EndpointSlice (pods and the Tailscale proxies reach Kuma at
+# uptime-kuma.observability.svc.cluster.local:3001 -> the Pi's LAN IP; UFW on the Pi allows 3001 only from the
+# k3s nodes) and the Ingress https://kuma.tail5d6999.ts.net (tag:lab-ui:443).
+# The address is the Pi's Deco reservation (192.168.68.203), the only IP written in gitops/: an EndpointSlice
+# can't hold a name, and the tailnet IP would need grants for the proxy devices (tag:k8s), which have none.
 ---
 apiVersion: v1
 kind: Service
@@ -50,11 +12,25 @@ metadata:
   name: uptime-kuma
   namespace: observability
 spec:
-  type: ClusterIP   # LAN port closed in Phase 2 W1 step 6c; UI + push URLs via the Ingress below
-  selector: {app: uptime-kuma}
+  type: ClusterIP   # no selector: the EndpointSlice below points it at the Pi
   ports:
     - port: 3001
       targetPort: 3001
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: uptime-kuma-pi4
+  namespace: observability
+  labels:
+    kubernetes.io/service-name: uptime-kuma
+    endpointslice.kubernetes.io/managed-by: lab.gitops    # not the EndpointSlice controller: it leaves this alone
+addressType: IPv4
+ports:
+  - {port: 3001, protocol: TCP}    # unnamed, like the Service port
+endpoints:
+  - addresses: ["192.168.68.203"]  # pi4 (Deco reservation)
+    conditions: {ready: true}
 ---
 # Tailscale Service (Phase 2 W1 step 5): https://kuma.tail5d6999.ts.net (tag:lab-ui:443).
 # WebSockets pass through tailscale serve.

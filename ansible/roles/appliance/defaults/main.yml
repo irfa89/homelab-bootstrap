@@ -1,0 +1,6 @@
+# Uptime Kuma outside k3s (Phase 2 W1 "Pi leaves k3s"): Docker Compose, host network.
+appliance_kuma_image: louislam/uptime-kuma:2.5.13      # same pin as the old k3s Deployment
+appliance_kuma_data: /var/lib/uptime-kuma              # unchanged: the backup job (backup_job kuma) reads it
+appliance_kuma_dir: /etc/lab-kuma                      # compose file
+appliance_kuma_port: 3001
+appliance_kuma_memory: 512m

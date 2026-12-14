@@ -12,7 +12,7 @@
 #      each with -l <name>. The firewall goes last, so that its pod checks have pods to test.
 # Rollout: done on inspiron and pi4 (2026-12-08). The join is not tested yet.
 - name: K3s agents
-  hosts: inspiron:pi4
+  hosts: k3s_agents
   serial: 1
   any_errors_fatal: true
   become: true

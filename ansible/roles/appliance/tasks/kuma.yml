@@ -1,0 +1,101 @@
+# Uptime Kuma in Docker on the appliance (pi4), outside k3s. Phase 2 W1 "Pi leaves k3s".
+# Two writers on one SQLite file would corrupt it, and Docker beside a k3s agent would fight over iptables:
+# so this refuses to start while this host still runs a k3s agent or any Kuma pod is running.
+- name: Kuma — this host is no longer a k3s agent
+  ansible.builtin.command: systemctl is-active k3s-agent   # noqa: command-instead-of-module
+  register: appliance_k3s_agent
+  changed_when: false
+  check_mode: false
+  failed_when: appliance_k3s_agent.stdout == 'active'
+
+- name: Kuma — no Kuma pod runs in the cluster
+  ansible.builtin.command: kubectl -n observability get pods -l app=uptime-kuma -o name
+  delegate_to: localhost
+  become: false
+  register: appliance_kuma_pods
+  changed_when: false
+  check_mode: false
+  failed_when: appliance_kuma_pods.rc != 0 or appliance_kuma_pods.stdout | length > 0
+
+- name: Kuma — Docker settings directory
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Kuma — Docker without its own firewall rules (host network only)
+  ansible.builtin.template:
+    src: docker-daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Docker
+
+# Ubuntu's own packages: patched by unattended-upgrades like everything else, no extra apt repo.
+- name: Kuma — Docker Engine + Compose
+  ansible.builtin.apt:
+    name: [docker.io, docker-compose-v2]
+    state: present
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 86400
+  environment:
+    NEEDRESTART_MODE: l
+
+- name: Kuma — apply Docker settings before the first container starts
+  ansible.builtin.meta: flush_handlers
+
+- name: Kuma — Docker at boot
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: Kuma — data directory (kept from the k3s pod)
+  ansible.builtin.file:
+    path: "{{ appliance_kuma_data }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"   # as the k3s pod left it; tighten once the Kuma process uid is known
+
+- name: Kuma — compose directory
+  ansible.builtin.file:
+    path: "{{ appliance_kuma_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Kuma — compose file
+  ansible.builtin.template:
+    src: kuma-compose.yaml.j2
+    dest: "{{ appliance_kuma_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  register: appliance_kuma_compose
+
+# "up -d" only (re)creates the container when the compose file or image changed; restart: unless-stopped
+# brings it back after a reboot.
+- name: Kuma — running
+  ansible.builtin.command: docker compose -f {{ appliance_kuma_dir }}/compose.yaml up -d --wait --wait-timeout 180
+  register: appliance_kuma_up
+  changed_when: appliance_kuma_up.stderr is search('Creat|Recreat|Start')
+  when: not ansible_check_mode
+
+- name: Kuma — answers on the Pi itself
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ appliance_kuma_port }}/
+    status_code: [200, 302]
+    follow_redirects: none
+  register: appliance_kuma_answer
+  retries: 12
+  delay: 5
+  until: appliance_kuma_answer is succeeded
+  when: not ansible_check_mode
+# Reaching it from the cluster (pods, Tailscale proxies) needs the firewall rule: checked in roles/firewall.

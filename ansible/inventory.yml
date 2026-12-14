@@ -18,16 +18,12 @@ all:
           k3s_agent_labels: [lab/tier=light]
           tailscale_tags: [tag:lab-node]
           k3s_agent_kubelet: {system_reserved: 512Mi, kube_reserved: 512Mi, eviction_memory: 300Mi}
-        pi4:
-          k3s_agent_labels: [lab/tier=arm]
-          tailscale_tags: [tag:lab-backup]
-          k3s_agent_taints: ["lab/arch=arm64:NoSchedule"]
-          # More for the OS: the restic REST server and the Kuma backup job run outside k3s (appliance).
-          k3s_agent_kubelet: {system_reserved: 768Mi, kube_reserved: 512Mi, eviction_memory: 300Mi}
-    # REST server for the backups, and the backup of Uptime Kuma. Does not need k3s: pi4 leaves it one day.
+    # Outside k3s since Phase 2 W1 ("Pi leaves k3s"): restic REST server, Uptime Kuma (Docker) + its backup.
+    # It watches and stores backups of the cluster, so it must not depend on it.
     appliance:
       hosts:
         pi4:
+          tailscale_tags: [tag:lab-backup]
     dev:
       hosts:
         aurora:   {ansible_host: 192.168.68.204, ansible_connection: local}

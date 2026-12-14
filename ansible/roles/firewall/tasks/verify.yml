@@ -38,3 +38,21 @@
   become: false
   changed_when: false
   when: inventory_hostname in groups['k3s_server'] and 'cni0' in ansible_facts
+
+# Appliance (Kuma outside k3s): the k3s nodes reach it on the LAN; the control node's LAN address must not.
+- name: The k3s nodes reach Uptime Kuma on the LAN
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ firewall_lan_ip }}/{{ firewall_kuma_port }}'
+  delegate_to: "{{ item }}"
+  become: false
+  loop: "{{ groups['k3s'] }}"
+  changed_when: false
+  when: inventory_hostname in groups['appliance']
+
+- name: The LAN does not reach Uptime Kuma
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ firewall_lan_ip }}/{{ firewall_kuma_port }}'
+  delegate_to: localhost
+  become: false
+  register: firewall_kuma_closed
+  changed_when: false
+  failed_when: firewall_kuma_closed.rc == 0
+  when: inventory_hostname in groups['appliance']

@@ -60,3 +60,6 @@
 
     - name: Repos
       ansible.builtin.import_tasks: repos.yml
+
+- name: Uptime Kuma (Docker, outside k3s)
+  ansible.builtin.import_tasks: kuma.yml
