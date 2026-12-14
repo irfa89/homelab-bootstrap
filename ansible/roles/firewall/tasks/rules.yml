@@ -83,7 +83,9 @@
     proto: "{{ item.1.proto }}"
     comment: "{{ item.1.comment }}"
     delete: true
-  loop: "{{ firewall_k3s_ips | product(firewall_rules_peer) | list }}"
+  # node-exporter is skipped: the appliance allows 9100 from um890 itself (next tasks) — same port/proto/source,
+  # so removing it here would undo that rule on every run.
+  loop: "{{ firewall_k3s_ips | product(firewall_rules_peer | rejectattr('comment', 'equalto', 'node-exporter')) | list }}"
   loop_control:
     label: "{{ item.1.comment }} from {{ item.0 }} (removed)"
   when: not firewall_in_k3s
@@ -97,6 +99,17 @@
     proto: tcp
     comment: uptime kuma from k3s
   loop: "{{ firewall_kuma_clients }}"
+  when: inventory_hostname in groups['appliance']
+
+- name: node-exporter from Prometheus' node (appliance only)
+  community.general.ufw:
+    rule: allow
+    direction: in
+    from_ip: "{{ item }}"
+    to_port: "{{ firewall_node_exporter_port }}"
+    proto: tcp
+    comment: node-exporter from prometheus
+  loop: "{{ firewall_node_exporter_clients }}"
   when: inventory_hostname in groups['appliance']
 
 - name: Kubernetes API (server only)

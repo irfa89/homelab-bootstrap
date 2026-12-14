@@ -63,3 +63,6 @@
 
 - name: Uptime Kuma (Docker, outside k3s)
   ansible.builtin.import_tasks: kuma.yml
+
+- name: node-exporter (Docker, outside k3s; needs Docker from kuma.yml)
+  ansible.builtin.import_tasks: node_exporter.yml

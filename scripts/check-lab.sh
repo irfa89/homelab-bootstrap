@@ -115,6 +115,8 @@ check "MLflow refuses a foreign Host header (negative)" "--allowed-hosts must no
 # Prometheus (doc 19): every scrape target UP, read through the API server's service proxy (no port-forward).
 check "Prometheus: every scrape target is up" "kubectl -n observability port-forward svc/kps-prometheus 9090:9090 -> http://localhost:9090/targets" \
   bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/targets?state=active' | jq -e '(.data.activeTargets | length) > 0 and all(.data.activeTargets[]; .health == \"up\")'"
+check "Prometheus scrapes node-exporter on um890, inspiron and pi4" "pi4: ssh -t pi4 'sudo docker compose -f /etc/lab-node-exporter/compose.yaml ps'; kubectl -n observability get scrapeconfig" \
+  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/targets?state=active' | jq -e '[.data.activeTargets[] | select(.labels.job == \"node-exporter\")] | length == 3 and all(.[]; .health == \"up\")'"
 check "Grafana (https://grafana.$TS)" "kubectl -n observability get ingress grafana; kubectl -n observability logs deploy/kps-grafana -c grafana" \
   bash -c "curl -fsS -m 10 https://grafana.$TS/api/health | jq -e '.database == \"ok\"'"
 check "Grafana refuses an anonymous API call (negative: 401)" "grafana.ini auth.anonymous must stay disabled" \
@@ -149,6 +151,8 @@ check "REST server NOT on the LAN (pi4:8000 closed)" "ansible-playbook firewall.
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/8000' 2>/dev/null"
 check "Kuma NOT open to the LAN (pi4:3001 closed to the Aurora)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/3001' 2>/dev/null"
+check "node-exporter NOT open to the LAN (pi4:9100 closed to the Aurora)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
+  bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/9100' 2>/dev/null"
 check "Postgres backup succeeded in the last 26 h" "kubectl -n data get cronjob,job" \
   bash -c "kubectl -n data get cronjob pg-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
 for job in um890:k3s pi4:kuma; do

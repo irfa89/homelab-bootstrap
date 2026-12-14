@@ -4,3 +4,11 @@ appliance_kuma_data: /var/lib/uptime-kuma              # unchanged: the backup j
 appliance_kuma_dir: /etc/lab-kuma                      # compose file
 appliance_kuma_port: 3001
 appliance_kuma_memory: 512m
+
+# node-exporter outside k3s (doc 19 O9, monitoring step 3): same version as the cluster's DaemonSet
+# (chart prometheus-node-exporter 6.0.0 = node_exporter 1.13.1). Prometheus on um890 scrapes it (ScrapeConfig
+# gitops/manifests/observability/pi4-node-exporter.yaml); UFW lets only um890 reach the port (roles/firewall).
+appliance_node_exporter_image: quay.io/prometheus/node-exporter:v1.13.1
+appliance_node_exporter_dir: /etc/lab-node-exporter
+appliance_node_exporter_port: 9100
+appliance_node_exporter_memory: 64m

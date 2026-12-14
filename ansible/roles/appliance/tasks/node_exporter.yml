@@ -1,0 +1,35 @@
+# node-exporter in Docker on the appliance (pi4), outside k3s — doc 19 O9, monitoring step 3.
+# Docker itself (and its daemon.json without iptables rules) comes from kuma.yml, which runs first.
+- name: node-exporter — compose directory
+  ansible.builtin.file:
+    path: "{{ appliance_node_exporter_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: node-exporter — compose file
+  ansible.builtin.template:
+    src: node-exporter-compose.yaml.j2
+    dest: "{{ appliance_node_exporter_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+# "up -d" only (re)creates the container when the compose file or image changed.
+- name: node-exporter — running
+  ansible.builtin.command: docker compose -f {{ appliance_node_exporter_dir }}/compose.yaml up -d --wait --wait-timeout 120
+  register: appliance_node_exporter_up
+  changed_when: appliance_node_exporter_up.stderr is search('Creat|Recreat|Start')
+  when: not ansible_check_mode
+
+- name: node-exporter — answers on the Pi itself
+  ansible.builtin.uri:
+    url: http://127.0.0.1:{{ appliance_node_exporter_port }}/metrics
+    return_content: true
+  register: appliance_node_exporter_answer
+  retries: 6
+  delay: 5
+  until: appliance_node_exporter_answer is succeeded and 'node_uname_info' in appliance_node_exporter_answer.content
+  when: not ansible_check_mode
+# Prometheus (um890) reaching it needs the firewall rule: checked in roles/firewall.

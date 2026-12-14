@@ -56,3 +56,21 @@
   changed_when: false
   failed_when: firewall_kuma_closed.rc == 0
   when: inventory_hostname in groups['appliance']
+
+# Appliance: Prometheus' node (um890) reaches node-exporter; the control node's LAN address must not.
+- name: Prometheus' node reaches node-exporter on the LAN
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ firewall_lan_ip }}/{{ firewall_node_exporter_port }}'
+  delegate_to: "{{ item }}"
+  become: false
+  loop: "{{ groups['k3s_server'] }}"
+  changed_when: false
+  when: inventory_hostname in groups['appliance']
+
+- name: The LAN does not reach node-exporter
+  ansible.builtin.command: timeout 5 bash -c '</dev/tcp/{{ firewall_lan_ip }}/{{ firewall_node_exporter_port }}'
+  delegate_to: localhost
+  become: false
+  register: firewall_node_exporter_closed
+  changed_when: false
+  failed_when: firewall_node_exporter_closed.rc == 0
+  when: inventory_hostname in groups['appliance']

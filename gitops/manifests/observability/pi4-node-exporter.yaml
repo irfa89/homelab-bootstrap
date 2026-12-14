@@ -1,0 +1,13 @@
+# pi4 is outside k3s (appliance): its node-exporter runs in Docker (ansible roles/appliance, doc 19 O9).
+# A ScrapeConfig with a static target — not an EndpointSlice, which Argo CD would skip (Finding 23).
+# jobName node-exporter = the same job label as the cluster's DaemonSet, so the Node Exporter dashboards
+# list pi4 next to um890 and inspiron. UFW on pi4 accepts 9100 only from um890 (Prometheus is pinned there).
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: pi4-node-exporter
+  namespace: observability
+spec:
+  jobName: node-exporter
+  staticConfigs:
+    - targets: ["192.168.68.203:9100"]

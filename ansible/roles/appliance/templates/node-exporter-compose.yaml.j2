@@ -1,0 +1,21 @@
+# {{ ansible_managed }} — roles/appliance (node-exporter outside k3s, doc 19 O9).
+# Host network + host PID: it reports the Pi's own network and processes. The root filesystem is mounted
+# read-only at /host. UFW decides who reaches port {{ appliance_node_exporter_port }} (only um890, where Prometheus runs).
+name: lab-node-exporter
+services:
+  node-exporter:
+    image: {{ appliance_node_exporter_image }}
+    container_name: node-exporter
+    network_mode: host
+    pid: host
+    restart: unless-stopped
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=:{{ appliance_node_exporter_port }}
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: {{ appliance_node_exporter_memory }}
