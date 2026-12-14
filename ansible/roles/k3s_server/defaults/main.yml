@@ -13,6 +13,10 @@ k3s_server_labels: []
 # Empty: k3s defaults (no reservations).
 k3s_server_kubelet: {}
 
+# Packaged k3s components to turn off. Traefik (Finding 17, 2026-12-14): every UI uses the Tailscale ingress,
+# and its ServiceLB ports 80/443 on the node LAN IPs bypassed UFW. k3s removes a disabled component it had installed.
+k3s_server_disable: [traefik]
+
 # true: a changed config.yaml may be written, and k3s restarted. Only ever set it with -e.
 k3s_server_restart: false
 

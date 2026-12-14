@@ -9,6 +9,12 @@ tls-san:
 {% endfor %}
 write-kubeconfig-mode: "0600"
 secrets-encryption: true
+{% if k3s_server_disable %}
+disable:
+{% for component in k3s_server_disable %}
+  - {{ component }}
+{% endfor %}
+{% endif %}
 {% if k3s_server_kubelet_args %}
 kubelet-arg:
 {% for arg in k3s_server_kubelet_args %}

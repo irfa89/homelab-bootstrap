@@ -115,12 +115,12 @@ check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kube
 echo "LAN exposure (negative)"
 # Phase 2 W1 step 6c: the UIs are ClusterIP; no node may answer on their old LAN ports.
 LAN_IPS=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{end}' 2>/dev/null)
-for port in 3001 4000 5000 8443; do
+for port in 80 443 3001 4000 5000 8443; do   # 80/443: Traefik, off since Finding 17
   check "port $port closed on every node's LAN IP ($LAN_IPS)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
     bash -c "[ -n '$LAN_IPS' ] && for ip in $LAN_IPS; do ! timeout 3 bash -c \"</dev/tcp/\$ip/$port\" 2>/dev/null || exit 1; done"
 done
-check "no LoadBalancer Service except Traefik" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
-  bash -c "[ -z \"\$(kubectl get svc -A --field-selector spec.type=LoadBalancer --no-headers | awk '\$2 != \"traefik\"')\" ]"
+check "no LoadBalancer Service (Traefik off since Finding 17)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
+  bash -c "[ -z \"\$(kubectl get svc -A --field-selector spec.type=LoadBalancer --no-headers)\" ]"
 
 echo "Backups"
 BACKUP_IP=$(tailscale ip -4 pi4 2>/dev/null)
