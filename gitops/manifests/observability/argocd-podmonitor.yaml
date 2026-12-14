@@ -1,0 +1,18 @@
+# Argo CD's application-controller metrics (argocd_app_info: health + sync per app) for the ArgoAppDegraded
+# rule. Argo CD (Helm chart argo-cd 10.18.2) is installed outside GitOps, with the chart's metrics Services
+# off - so a PodMonitor scrapes the controller pod's own "metrics" port (8082) directly. The chart creates
+# no NetworkPolicies (and the lab has none yet), so Prometheus reaches it.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-application-controller
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames: [argocd]
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s

@@ -125,6 +125,14 @@ for job in pods journal; do
   check "Loki has $job logs from um890 and inspiron (last hour)" "kubectl -n observability-agents logs ds/alloy -c alloy --tail=50" \
     bash -c "kubectl get --raw '$LOKI/loki/api/v1/label/node/values?query=%7Bjob%3D%22$job%22%7D&since=1h' | jq -e '(.data | index(\"um890\")) and (.data | index(\"inspiron\"))'"
 done
+# Rules + Watchdog (doc 19 step 5). prom_query <PromQL>: instant query through the API server's service proxy.
+prom_query() { kubectl get --raw "/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
+check "Prometheus: the 7 lab rules are loaded" "kubectl -n observability get prometheusrule lab" \
+  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/rules' | jq -e '[.data.groups[] | select(.name == \"lab\") | .rules[]] | length == 7'"
+check "Prometheus: nothing firing except the Watchdog" "Grafana -> Alerting -> Alert rules (or the Prometheus /alerts page)" \
+  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/alerts' | jq -e '[.data.alerts[] | select(.state == \"firing\") | .labels.alertname] | unique == [\"Watchdog\"]'"
+check "Alertmanager delivered the Watchdog to Kuma (last 10 min, no failures)" "kubectl -n observability logs alertmanager-kps-alertmanager-0 -c alertmanager --tail=30" \
+  bash -c "$(declare -f prom_query); prom_query 'sum(increase(alertmanager_notifications_total{integration=\"webhook\"}[10m])) > 0 and sum(increase(alertmanager_notifications_failed_total{integration=\"webhook\"}[10m])) == 0' | jq -e '.data.result | length == 1'"
 check "Grafana (https://grafana.$TS)" "kubectl -n observability get ingress grafana; kubectl -n observability logs deploy/kps-grafana -c grafana" \
   bash -c "curl -fsS -m 10 https://grafana.$TS/api/health | jq -e '.database == \"ok\"'"
 check "Grafana refuses an anonymous API call (negative: 401)" "grafana.ini auth.anonymous must stay disabled" \

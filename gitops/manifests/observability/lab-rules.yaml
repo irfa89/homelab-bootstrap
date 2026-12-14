@@ -1,0 +1,71 @@
+# The lab's alert rules (doc 19 §6, step 5). Only what is worth acting on; the chart's default rules are off.
+# Shown in Grafana (Alerting -> Alert rules, datasource Prometheus). NOBODY is notified (Shariq, 2026-12-13):
+# Alertmanager sends everything to "null" except the Watchdog, which pings Kuma's push monitor
+# prometheus-watchdog every minute - if Prometheus or Alertmanager stops, that monitor goes red.
+#
+# Not here (doc 19 §6): PVCFilling - kubelet reports no volume stats for local-path (hostPath) volumes;
+# the PVCs sit on um890's root disk, which DiskFilling watches. WALArchivingFailing comes with PITR,
+# AuroraGPUHot with the Phase 4 GPU exporter.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: lab
+  namespace: observability
+spec:
+  groups:
+    - name: lab
+      rules:
+        - alert: Watchdog
+          expr: vector(1)
+          labels: {severity: none}
+          annotations:
+            summary: Always firing. Alertmanager forwards it to Kuma (prometheus-watchdog) as a dead-man's switch.
+
+        - alert: NodeDown
+          expr: up{job="node-exporter"} == 0
+          for: 5m
+          labels: {severity: warning}
+          annotations:
+            summary: "node-exporter on {{ $labels.instance }} unreachable for 5 min (um890 .201, inspiron .202, pi4 .203)"
+
+        - alert: DiskFilling
+          expr: |
+            1 - node_filesystem_avail_bytes{job="node-exporter", mountpoint=~"/|/srv/backups", fstype!~"tmpfs|overlay|squashfs"}
+              / node_filesystem_size_bytes{job="node-exporter", mountpoint=~"/|/srv/backups", fstype!~"tmpfs|overlay|squashfs"}
+            > 0.80
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.instance }} {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+
+        - alert: MemoryPressure
+          expr: |
+            1 - node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"}
+            > 0.85
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.instance }} uses {{ $value | humanizePercentage }} of its memory"
+
+        - alert: PodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[15m]) > 3
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) restarted {{ $value | humanize }} times in 15 min"
+
+        - alert: ContainerNearLimit
+          expr: |
+            max by (namespace, pod, container) (container_memory_working_set_bytes{job="kubelet", container!="", container!="POD"})
+              / max by (namespace, pod, container) (kube_pod_container_resource_limits{job="kube-state-metrics", resource="memory"})
+            > 0.90
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) at {{ $value | humanizePercentage }} of its memory limit"
+
+        - alert: ArgoAppDegraded
+          expr: argocd_app_info{health_status!="Healthy"} == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Argo CD app {{ $labels.name }} is {{ $labels.health_status }} (sync {{ $labels.sync_status }})"

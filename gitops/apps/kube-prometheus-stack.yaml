@@ -141,17 +141,29 @@ spec:
                     requests: {storage: 15Gi}
 
         alertmanager:
-          # No notifications (Shariq, 2026-12-13). Everything goes to "null"; step 5 routes only the
-          # Watchdog to a Kuma push monitor.
+          # No notifications (Shariq, 2026-12-13). Everything goes to "null" except the Watchdog (step 5):
+          # every minute to Kuma's push monitor prometheus-watchdog (heartbeat 300 s) - a dead-man's switch.
+          # The push URL holds a token -> Secret alertmanager-kuma (secrets/alertmanager-kuma.sops.yaml),
+          # mounted at /etc/alertmanager/secrets/alertmanager-kuma/ and read with url_file.
           config:
             route:
               receiver: "null"
               group_by: [alertname]
-              routes: []
+              routes:
+                - receiver: kuma-watchdog
+                  matchers: ['alertname = "Watchdog"']
+                  group_wait: 10s
+                  group_interval: 1m
+                  repeat_interval: 1m
             receivers:
               - name: "null"
+              - name: kuma-watchdog
+                webhook_configs:
+                  - url_file: /etc/alertmanager/secrets/alertmanager-kuma/url
+                    send_resolved: false
             inhibit_rules: []
           alertmanagerSpec:
+            secrets: [alertmanager-kuma]
             priorityClassName: lab-platform
             nodeSelector: {lab/tier: main}
             resources:
