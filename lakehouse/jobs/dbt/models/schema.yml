@@ -1,0 +1,15 @@
+version: 2
+models:
+  - name: metric_hourly
+    columns:
+      - {name: row_key, data_tests: [unique, not_null]}
+  - name: machine_daily
+    columns:
+      - {name: row_key, data_tests: [unique, not_null]}
+      - {name: up_pct, data_tests: [not_null]}
+  - name: app_daily
+    columns:
+      - {name: row_key, data_tests: [unique, not_null]}
+  - name: resource_trend
+    columns:
+      - {name: row_key, data_tests: [unique, not_null]}

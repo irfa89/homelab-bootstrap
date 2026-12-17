@@ -1,0 +1,6 @@
+dbt-oss==2.0.15
+duckdb==1.5.5
+pyiceberg==0.12.0
+pyarrow==26.0.1
+psycopg[binary]==3.3.10
+tzdata

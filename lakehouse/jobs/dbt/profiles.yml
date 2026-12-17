@@ -1,0 +1,19 @@
+lake:
+  target: lake
+  outputs:
+    lake:
+      type: duckdb
+      path: ":memory:"
+      schema: main
+      threads: 1
+      extensions: [httpfs, avro, iceberg]
+      settings: {memory_limit: 1GB, threads: 2, temp_directory: /tmp/duckdb, TimeZone: UTC}
+      secrets:
+        - type: s3
+          name: garage
+          key_id: "{{ env_var('S3_KEY') }}"
+          secret: "{{ env_var('S3_SECRET') }}"
+          endpoint: "{{ env_var('S3_ENDPOINT') }}"
+          region: garage
+          url_style: path
+          use_ssl: false

@@ -1,0 +1,8 @@
+version: 2
+sources:
+  - name: bronze
+    database: lake
+    schema: bronze
+    tables:
+      - name: metrics_5m
+        description: One value per 5 minutes, metric and machine or app. Written by jobs.py export.

@@ -1,0 +1,62 @@
+# Test and build the lakehouse's nightly jobs (lakehouse/jobs) and push ghcr.io/irfa89/lake-jobs:<VERSION>. PUBLIC image.
+# A version is never overwritten: change the code -> raise lakehouse/jobs/VERSION, or this fails.
+# The cluster changes only when IMAGE in gitops/manifests/airflow/dags/lake_jobs.py names the new version.
+name: lake-jobs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - lakehouse/jobs/**
+      - .github/workflows/lake-jobs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: lake-jobs
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/irfa89/lake-jobs
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: lakehouse/jobs
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test
+        run: pipx run pytest==9.0.2 -q tests
+      - name: Is this version new?
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG=$(cat VERSION)
+          [[ $TAG =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION must look like 1.2.3"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker manifest inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            echo "::error::$IMAGE:$TAG exists already. Raise lakehouse/jobs/VERSION."; exit 1
+          fi
+      - name: Build
+        run: docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE:$TAG" .
+      - name: Does it work like in the cluster (read-only, no root, no network)?
+        run: |
+          run() { docker run --rm --read-only --tmpfs /tmp --network none --cap-drop ALL --user 1000 "$@"; }
+          run --entrypoint python "$IMAGE:$TAG" -c '
+          import duckdb, psycopg, pyiceberg, pyarrow, os, pathlib
+          con = duckdb.connect()
+          [con.load_extension(e) for e in ("httpfs", "avro", "iceberg")]
+          assert os.getuid() == 1000 and pathlib.Path(os.environ["ADBC_DRIVER_PATH"], "duckdb.toml").exists()
+          print("duckdb", duckdb.__version__)'
+          run -e HOME=/tmp --entrypoint dbt "$IMAGE:$TAG" --version
+      - name: Push
+        run: docker push "$IMAGE:$TAG"

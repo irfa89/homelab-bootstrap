@@ -1,0 +1,11 @@
+catalogs:
+  - name: lake
+    type: iceberg_rest
+    table_format: iceberg
+    config:
+      duckdb:
+        endpoint: "{{ env_var('CATALOG_URL') }}"
+        warehouse: lake
+        authorization_type: NONE
+        access_delegation_mode: NONE
+        default_schema: silver

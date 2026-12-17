@@ -1,0 +1,19 @@
+name: lake
+version: "1.0"
+profile: lake
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+flags:
+  use_catalogs_v2: true
+models:
+  lake:
+    # One day at a time, replaced in one commit (macros/replace_partition.sql; doc 24).
+    +materialized: incremental
+    +incremental_strategy: replace_partition
+    +unique_key: day
+    +catalog_name: lake
+    silver: {+schema: silver}
+    gold: {+schema: gold}
+vars:
+  day: "1970-01-01"
