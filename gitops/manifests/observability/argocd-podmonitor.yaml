@@ -1,7 +1,7 @@
 # Argo CD's application-controller metrics (argocd_app_info: health + sync per app) for the ArgoAppDegraded
 # rule. Argo CD (Helm chart argo-cd 10.18.2) is installed outside GitOps, with the chart's metrics Services
-# off - so a PodMonitor scrapes the controller pod's own "metrics" port (8082) directly. The chart creates
-# no NetworkPolicies (and the lab has none yet), so Prometheus reaches it.
+# off - so a PodMonitor scrapes the controller pod's own "metrics" port (8082) directly. The chart's
+# own NetworkPolicy lets every namespace reach that port; Prometheus' egress rule is in manifests/network-policies.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

@@ -63,6 +63,10 @@ check "models: only Tailscale reaches LiteLLM" "kubectl -n models get networkpol
   blocked default "$(pod_ip models app=litellm)" 4000
 check "data: an unknown pod can't reach Postgres" "kubectl -n data get networkpolicy" \
   blocked default "$(pod_ip data cnpg.io/cluster=pg)" 5432
+check "observability: an unknown pod can't reach Prometheus" "kubectl -n observability get networkpolicy" \
+  blocked default "$(pod_ip observability app.kubernetes.io/name=prometheus)" 9090
+check "observability: an unknown pod can't reach Loki" "kubectl -n observability get networkpolicy" \
+  blocked default "$(pod_ip observability app.kubernetes.io/name=loki)" 3100
 
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then

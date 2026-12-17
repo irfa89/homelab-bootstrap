@@ -1,0 +1,292 @@
+# NetworkPolicies for observability (doc 21, stage 4). How to read these: apps.yaml.
+# Labels and ports read from the pinned charts (kube-prometheus-stack 96.2.1, loki 22.1.0), 2026-12-16.
+---
+# Nothing in, nothing out, unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: observability
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: observability
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# Every scrape target needs an egress rule here. A new ServiceMonitor without one shows as a target that is down.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+      ports:
+        - {port: 9090, protocol: TCP}
+    # Dashboard widgets
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: apps}}
+          podSelector: {matchLabels: {app: homepage}}
+      ports:
+        - {port: 9090, protocol: TCP}
+  egress:
+    # um890: Kubernetes API, kubelet, node-exporter
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
+        - {port: 10250, protocol: TCP}
+        - {port: 9100, protocol: TCP}
+    # inspiron: kubelet, node-exporter
+    - to:
+        - ipBlock: {cidr: 192.168.68.202/32}
+      ports:
+        - {port: 10250, protocol: TCP}
+        - {port: 9100, protocol: TCP}
+    # pi4: node-exporter
+    - to:
+        - ipBlock: {cidr: 192.168.68.203/32}
+      ports:
+        - {port: 9100, protocol: TCP}
+    # Alerts + metrics; 8080 = config-reloader
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: alertmanager}}
+      ports:
+        - {port: 9093, protocol: TCP}
+        - {port: 8080, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+      ports:
+        - {port: 3000, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: kube-state-metrics}}
+      ports:
+        - {port: 8080, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: loki}}
+      ports:
+        - {port: 3100, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app: kube-prometheus-stack-operator}}
+      ports:
+        - {port: 8080, protocol: TCP}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability-agents}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: alloy}}
+      ports:
+        - {port: 12345, protocol: TCP}
+    # Rule ArgoAppDegraded
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: argocd-application-controller}}
+      ports:
+        - {port: 8082, protocol: TCP}
+    # CoreDNS metrics
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {port: 9153, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alertmanager
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: alertmanager}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 9093, protocol: TCP}
+        - {port: 8080, protocol: TCP}
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+      ports:
+        - {port: 9093, protocol: TCP}
+  egress:
+    # Watchdog -> Kuma on pi4
+    - to:
+        - ipBlock: {cidr: 192.168.68.203/32}
+      ports:
+        - {port: 3001, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-operator
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app: kube-prometheus-stack-operator}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 8080, protocol: TCP}
+  egress:
+    # Kubernetes API (10.43.0.1:443 after DNAT = um890:6443)
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kube-state-metrics
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: kube-state-metrics}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 8080, protocol: TCP}
+  egress:
+    # Kubernetes API (10.43.0.1:443 after DNAT = um890:6443)
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # https://grafana.tail5d6999.ts.net
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tailscale}}
+      ports:
+        - {port: 3000, protocol: TCP}
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 3000, protocol: TCP}
+  egress:
+    # Sidecars read dashboards/datasources from ConfigMaps through the API
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 9090, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: loki}}
+      ports:
+        - {port: 3100, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: alertmanager}}
+      ports:
+        - {port: 9093, protocol: TCP}
+    # Grafana installs its default plugins at start (no PVC, so at every start)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            # not: pods/services, home LAN, tailnet, link-local
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - {port: 443, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: loki
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: loki}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Logs in
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability-agents}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: alloy}}
+      ports:
+        - {port: 3100, protocol: TCP}
+    # Queries
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: grafana}}
+      ports:
+        - {port: 3100, protocol: TCP}
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 3100, protocol: TCP}
+    # Itself through its own Service (compactor gRPC 9095): that round trip passes the policy
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: loki}}
+      ports:
+        - {port: 3100, protocol: TCP}
+        - {port: 7946, protocol: TCP}
+        - {port: 9095, protocol: TCP}
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: loki}}
+      ports:
+        - {port: 3100, protocol: TCP}
+        - {port: 7946, protocol: TCP}
+        - {port: 9095, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mlflow
+  namespace: observability
+spec:
+  podSelector: {matchLabels: {app: mlflow}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # https://mlflow.tail5d6999.ts.net
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tailscale}}
+      ports:
+        - {port: 5000, protocol: TCP}
+    # check-lab.sh. An app that sends traces needs its own rule here
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {lab/probe: net}}
+      ports:
+        - {port: 5000, protocol: TCP}
+  egress:
+    # Database mlflow
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+      ports:
+        - {port: 5432, protocol: TCP}
+    # pip install psycopg at every start (audit A8; gone with the custom image in Phase 3)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            # not: pods/services, home LAN, tailnet, link-local
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+      ports:
+        - {port: 443, protocol: TCP}
