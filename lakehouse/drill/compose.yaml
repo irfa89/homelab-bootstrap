@@ -1,0 +1,118 @@
+# A copy of the lakehouse in Docker on the Aurora, for scripts/lake-drill.sh. It runs the cluster's own images, config
+# files and setup scripts, under the same limits (no root, read-only, no capabilities), on a network without internet.
+# The names are the cluster's names, so a restored catalog finds its files.
+name: lake-drill
+
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:mode=1777"]
+  networks: [drill]
+
+x-lakekeeper: &lakekeeper
+  <<: *locked
+  image: ${LAKEKEEPER_IMAGE:?run scripts/lake-drill.sh}
+  user: "65532:65532"
+  environment:
+    LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://lakekeeper:${DB_PASSWORD}@pg-rw.data.svc.cluster.local:5432/lakekeeper
+    LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://lakekeeper:${DB_PASSWORD}@pg-rw.data.svc.cluster.local:5432/lakekeeper
+    LAKEKEEPER__PG_ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+    RUST_LOG: info
+
+services:
+  volume:          # k8s gives the pod a writable volume; a Docker volume starts as root's
+    image: busybox:1.37
+    command: [chown, "1000:1000", /data]
+    volumes: ["garage:/data"]
+    network_mode: none
+
+  garage:
+    <<: *locked
+    image: ${GARAGE_IMAGE}
+    user: "1000:1000"
+    command: [/garage, server, --single-node]
+    environment: {GARAGE_RPC_SECRET: "${GARAGE_RPC_SECRET}", GARAGE_ADMIN_TOKEN: "${GARAGE_ADMIN_TOKEN}"}
+    volumes: ["../../gitops/manifests/garage/config/garage.toml:/etc/garage.toml:ro", "garage:/var/lib/garage"]
+    networks: {drill: {aliases: [garage.lakehouse.svc.cluster.local]}}
+
+  garage-setup:
+    <<: *locked
+    image: ${PYTHON_IMAGE}
+    user: "1000:1000"
+    command: [python, /config/garage-setup.py]
+    environment:
+      GARAGE_ADMIN_URL: http://garage.lakehouse.svc.cluster.local:3903
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN}
+      LAKEKEEPER_KEY_ID: ${LAKEKEEPER_KEY_ID}
+      LAKEKEEPER_SECRET_KEY: ${LAKEKEEPER_SECRET_KEY}
+      WRITER_KEY_ID: ${WRITER_KEY_ID}
+      WRITER_SECRET_KEY: ${WRITER_SECRET_KEY}
+      READER_KEY_ID: ${READER_KEY_ID}
+      READER_SECRET_KEY: ${READER_SECRET_KEY}
+      BACKUP_KEY_ID: ${BACKUP_KEY_ID}
+      BACKUP_SECRET_KEY: ${BACKUP_SECRET_KEY}
+    volumes: ["../../gitops/manifests/garage/config:/config:ro"]
+
+  postgres:        # the lakekeeper login is made by the script: an ordinary owner, as in the cluster
+    image: postgres:18
+    environment: {POSTGRES_PASSWORD: "${DB_PASSWORD}"}
+    networks: {drill: {aliases: [pg-rw.data.svc.cluster.local]}}
+
+  migrate:
+    <<: *lakekeeper
+    command: [migrate]
+
+  lakekeeper:
+    <<: *lakekeeper
+    command: [serve]
+    networks: {drill: {aliases: [lakekeeper.lakehouse.svc.cluster.local]}}
+
+  lakekeeper-setup:
+    <<: *locked
+    image: ${PYTHON_IMAGE}
+    user: "1000:1000"
+    command: [python, /config/lakekeeper-setup.py]
+    environment:
+      LAKEKEEPER_URL: http://lakekeeper.lakehouse.svc.cluster.local:8181
+      GARAGE_URL: http://garage.lakehouse.svc.cluster.local:3900
+      LAKEKEEPER_KEY_ID: ${LAKEKEEPER_KEY_ID}
+      LAKEKEEPER_SECRET_KEY: ${LAKEKEEPER_SECRET_KEY}
+    volumes: ["../../gitops/manifests/lakekeeper/config:/config:ro"]
+
+  lakekeeper-read:
+    <<: *locked
+    image: ${NGINX_IMAGE}
+    user: "101:101"
+    entrypoint: []
+    command: [nginx, -g, "daemon off;", -c, /config/nginx.conf]
+    volumes: ["../../gitops/manifests/lakekeeper/config:/config:ro"]
+    networks: {drill: {aliases: [lakekeeper-read.lakehouse.svc.cluster.local]}}
+
+  copy:            # rclone between the bucket and a folder on the Aurora
+    <<: *locked
+    image: ${RCLONE_IMAGE}
+    user: "${DRILL_UID}:${DRILL_UID}"
+    environment:
+      RCLONE_CONFIG: /tmp/rclone.conf
+      RCLONE_CONFIG_LAKE_TYPE: s3
+      RCLONE_CONFIG_LAKE_PROVIDER: Other
+      RCLONE_CONFIG_LAKE_ENDPOINT: http://garage.lakehouse.svc.cluster.local:3900
+      RCLONE_CONFIG_LAKE_REGION: garage
+      RCLONE_CONFIG_LAKE_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_LAKE_ACCESS_KEY_ID: ${COPY_KEY_ID:-}
+      RCLONE_CONFIG_LAKE_SECRET_ACCESS_KEY: ${COPY_SECRET_KEY:-}
+    volumes: ["${DRILL_DIR}:/drill"]
+
+  tools:
+    <<: *locked
+    image: lake-tools
+    environment:
+      S3_KEY: ${S3_KEY:-}
+      S3_SECRET: ${S3_SECRET:-}
+      S3_ENDPOINT: garage.lakehouse.svc.cluster.local:3900
+      CATALOG_URL: ${CATALOG_URL:-}
+    volumes: ["${DRILL_DIR}:/drill:ro"]
+
+volumes: {garage: {}}
+networks: {drill: {internal: true}}

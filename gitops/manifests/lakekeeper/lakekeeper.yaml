@@ -1,0 +1,125 @@
+# Lakekeeper: the Iceberg catalog. Its state is the database "lakekeeper" on the shared Postgres (manifests/postgres),
+# so pg-backup covers it. NO LOGIN: the NetworkPolicy "lakekeeper" lists who may connect; readers use
+# lakekeeper-read.yaml. Secrets: secrets/lakehouse.sops.yaml. Losing encryption-key = re-entering the Garage key.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lakekeeper
+spec:
+  replicas: 1
+  strategy: {type: Recreate}      # never two versions on one database
+  selector:
+    matchLabels: {app: lakekeeper}
+  template:
+    metadata:
+      labels: {app: lakekeeper}
+    spec:
+      priorityClassName: lab-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        lab/tier: main
+      securityContext:
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      initContainers:
+        - name: migrate
+          image: quay.io/lakekeeper/catalog:v0.15.3
+          args: [migrate]
+          env: &env
+            - name: LAKEKEEPER__PG_DATABASE_URL_READ
+              valueFrom: {secretKeyRef: {name: lakekeeper, key: database-url}}
+            - name: LAKEKEEPER__PG_DATABASE_URL_WRITE
+              valueFrom: {secretKeyRef: {name: lakekeeper, key: database-url}}
+            - name: LAKEKEEPER__PG_ENCRYPTION_KEY
+              valueFrom: {secretKeyRef: {name: lakekeeper, key: encryption-key}}
+            - {name: RUST_LOG, value: info}
+          securityContext: &restricted
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources: &resources
+            requests: {memory: 128Mi}   # 41 MiB in the proof (doc 24)
+            limits: {memory: 512Mi}
+          volumeMounts: &mounts
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: lakekeeper
+          image: quay.io/lakekeeper/catalog:v0.15.3
+          args: [serve]
+          env: *env
+          ports:
+            - {name: http, containerPort: 8181}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+          securityContext: *restricted
+          resources: *resources
+          volumeMounts: *mounts
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lakekeeper
+spec:
+  type: ClusterIP
+  selector: {app: lakekeeper}
+  ports:
+    - {port: 8181, targetPort: http}
+---
+# The warehouse, after every sync of this app. Log: kubectl -n lakehouse logs job/lakekeeper-setup
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lakekeeper-setup
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5          # Garage may still be making its keys (its own setup Job)
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {app: lakekeeper-setup}
+    spec:
+      restartPolicy: Never
+      priorityClassName: lab-batch
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        lab/tier: main
+      securityContext:
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+      containers:
+        - name: setup
+          image: python:3.13-slim-trixie
+          command: [python, /config/lakekeeper-setup.py]
+          env:
+            - {name: LAKEKEEPER_URL, value: "http://lakekeeper.lakehouse.svc.cluster.local:8181"}
+            - {name: GARAGE_URL, value: "http://garage.lakehouse.svc.cluster.local:3900"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - name: LAKEKEEPER_KEY_ID
+              valueFrom: {secretKeyRef: {name: lake-keys, key: LAKEKEEPER_KEY_ID}}
+            - name: LAKEKEEPER_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: lake-keys, key: LAKEKEEPER_SECRET_KEY}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+      volumes:
+        - name: config
+          configMap: {name: lakekeeper-config}

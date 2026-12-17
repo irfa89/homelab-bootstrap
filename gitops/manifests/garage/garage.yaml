@@ -1,0 +1,136 @@
+# Garage: S3 storage inside the cluster, http://garage.lakehouse.svc.cluster.local:3900 (region "garage").
+# From the Aurora: scripts/lake.sh (port-forward). Secrets: secrets/lakehouse.sops.yaml.
+# The files are backed up every night (manifests/lake-backup).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: garage
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false   # never delete the lake because a file left Git
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests: {storage: 50Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: garage
+spec:
+  replicas: 1
+  strategy: {type: Recreate}      # one writer on the volume
+  selector:
+    matchLabels: {app: garage}
+  template:
+    metadata:
+      labels: {app: garage}
+    spec:
+      priorityClassName: lab-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false   # no GARAGE_PORT=... variables from the Service
+      nodeSelector:
+        lab/tier: main
+      securityContext:
+        fsGroup: 1000
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      containers:
+        - name: garage
+          image: dxflrs/garage:v2.6.0
+          command: [/garage, server, --single-node]
+          env:
+            - name: GARAGE_RPC_SECRET
+              valueFrom: {secretKeyRef: {name: garage, key: rpc-secret}}
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom: {secretKeyRef: {name: garage, key: admin-token}}
+          ports:
+            - {name: s3, containerPort: 3900}
+            - {name: admin, containerPort: 3903}
+          readinessProbe:
+            httpGet: {path: /health, port: admin}
+          livenessProbe:
+            httpGet: {path: /health, port: admin}
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 128Mi}   # 10 MiB in the proof (doc 24)
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/garage.toml, subPath: garage.toml}
+            - {name: data, mountPath: /var/lib/garage}
+      volumes:
+        - name: config
+          configMap: {name: garage-config}
+        - name: data
+          persistentVolumeClaim: {claimName: garage}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: garage
+spec:
+  type: ClusterIP
+  selector: {app: garage}
+  ports:
+    - {name: s3, port: 3900, targetPort: s3}
+    - {name: admin, port: 3903, targetPort: admin}   # NetworkPolicy: only garage-setup gets in
+---
+# Bucket and keys, after every sync of this app. Log: kubectl -n lakehouse logs job/garage-setup
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: garage-setup
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels: {app: garage-setup}
+    spec:
+      restartPolicy: Never
+      priorityClassName: lab-batch
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        lab/tier: main
+      securityContext:
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}
+      containers:
+        - name: setup
+          image: python:3.13-slim-trixie
+          command: [python, /config/garage-setup.py]
+          env:
+            - {name: GARAGE_ADMIN_URL, value: "http://garage.lakehouse.svc.cluster.local:3903"}
+            - {name: PYTHONUNBUFFERED, value: "1"}
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom: {secretKeyRef: {name: garage, key: admin-token}}
+          envFrom:
+            - secretRef: {name: lake-keys}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+      volumes:
+        - name: config
+          configMap: {name: garage-config}

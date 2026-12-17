@@ -1,0 +1,95 @@
+# Every night: the files in Garage's bucket "lake" -> restic on pi4 (repo "lake") -> heartbeat to Uptime Kuma.
+# 04:10, AFTER pg-backup (03:30): every file the dumped catalog names is then in this copy. The weekly cleanup
+# (doc 23 §5.3) must not run between the two. Restore test: scripts/lake-drill.sh restore
+# Run it now: kubectl -n lakehouse create job --from=cronjob/lake-backup lake-backup-manual
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lake-backup
+spec:
+  schedule: "10 4 * * *"
+  timeZone: America/New_York
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 7200
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: {app: lake-backup}
+        spec:
+          restartPolicy: Never
+          priorityClassName: lab-batch
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          nodeSelector:
+            lab/tier: main
+          securityContext:
+            fsGroup: 1000
+            appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+          initContainers:
+            - name: copy
+              image: rclone/rclone:1.76.1
+              command: [sh, -euc]
+              args:
+                - |
+                  # NetworkPolicy rules learn this pod's IP a moment after it starts: wait until Garage answers.
+                  for try in 1 2 3 4 5 6 7 8; do rclone lsf --max-depth 1 lake:lake >/dev/null 2>&1 && break; sleep 3; done
+                  rclone copy lake:lake /lake --use-server-modtime --retries 5 --stats-one-line -v
+                  n=$(find /lake -type f | wc -l)
+                  echo "$n files"
+                  [ "$n" -gt 0 ]     # an empty copy is a fault, not a backup
+              env:
+                - {name: RCLONE_CONFIG, value: /tmp/rclone.conf}     # not there: everything is in the variables
+                - {name: RCLONE_CONFIG_LAKE_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_LAKE_PROVIDER, value: Other}
+                - {name: RCLONE_CONFIG_LAKE_ENDPOINT, value: "http://garage.lakehouse.svc.cluster.local:3900"}
+                - {name: RCLONE_CONFIG_LAKE_REGION, value: garage}
+                - name: RCLONE_CONFIG_LAKE_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: lake-keys, key: BACKUP_KEY_ID}}
+                - name: RCLONE_CONFIG_LAKE_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: lake-keys, key: BACKUP_SECRET_KEY}}
+              securityContext: &restricted
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+              resources: &resources
+                requests: {memory: 128Mi}
+                limits: {memory: 512Mi}
+              volumeMounts: &mounts
+                - {name: lake, mountPath: /lake}
+                - {name: tmp, mountPath: /tmp}
+          containers:
+            - name: upload
+              image: restic/restic:0.18.1@sha256:39d9072fb5651c80d75c7a811612eb60b4c06b32ffe87c2e9f3c7222e1797e76   # same pin as pg-backup
+              workingDir: /lake
+              command: [sh, -euc]
+              args:
+                - |
+                  restic backup --no-cache --retry-lock 10m --host lake .
+                  wget -q -T 20 -O /dev/null "http://uptime-kuma.observability.svc.cluster.local:3001/api/push/$PUSH_TOKEN?status=up&msg=OK"
+              env:
+                - {name: RESTIC_REST_USERNAME, value: lake}
+                - name: RESTIC_REPOSITORY
+                  valueFrom: {secretKeyRef: {name: lake-backup-restic, key: repository}}
+                - name: RESTIC_REST_PASSWORD
+                  valueFrom: {secretKeyRef: {name: lake-backup-restic, key: rest-password}}
+                - name: RESTIC_PASSWORD
+                  valueFrom: {secretKeyRef: {name: lake-backup-restic, key: restic-password}}
+                - name: PUSH_TOKEN
+                  valueFrom: {secretKeyRef: {name: lake-backup-restic, key: push-token}}
+              securityContext: *restricted
+              resources: *resources
+              volumeMounts: *mounts
+          volumes:
+            - name: lake
+              emptyDir: {sizeLimit: 20Gi}
+            - name: tmp
+              emptyDir: {sizeLimit: 1Gi}

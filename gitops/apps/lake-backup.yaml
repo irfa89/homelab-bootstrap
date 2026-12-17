@@ -1,0 +1,27 @@
+# Nightly copy of the lake's files to pi4 (doc 23 §9). The catalog itself is in pg-backup.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: lake-backup
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfa89/homelab-bootstrap.git
+    targetRevision: main
+    path: gitops/manifests/lake-backup
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: lakehouse
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

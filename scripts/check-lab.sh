@@ -68,6 +68,13 @@ check "observability: an unknown pod can't reach Prometheus" "kubectl -n observa
 check "observability: an unknown pod can't reach Loki" "kubectl -n observability get networkpolicy" \
   blocked default "$(pod_ip observability app.kubernetes.io/name=loki)" 3100
 
+check "lakehouse: an unknown pod can't reach Lakekeeper" "kubectl -n lakehouse get networkpolicy" \
+  blocked default "$(pod_ip lakehouse app=lakekeeper)" 8181
+check "lakehouse: an unknown pod can't reach Garage" "kubectl -n lakehouse get networkpolicy" \
+  blocked default "$(pod_ip lakehouse app=garage)" 3900
+check "lakehouse: a reader can't go around the read-only door" "kubectl -n lakehouse get networkpolicy lakekeeper net-probe" \
+  bash -c "$(declare -f probe_pod); PROBE_NS=lakehouse probe_pod um890 sh -c 'nc -z -w 3 $(pod_ip lakehouse app=lakekeeper) 8181 && echo reached || echo blocked' | grep -qx blocked"
+
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
   kubectl -n argocd get applications --no-headers \
@@ -78,12 +85,12 @@ else
 fi
 
 echo "Guardrails"
-for ns in data models observability apps; do
+for ns in data models observability apps lakehouse; do
   check "$ns: quota + LimitRange" "kubectl -n $ns get resourcequota,limitrange" \
     bash -c "kubectl -n $ns get resourcequota quota && kubectl -n $ns get limitrange defaults"
 done
 no_priority() { # running pods in the lab namespaces without a lab-* PriorityClass
-  for n in data models observability observability-agents apps; do
+  for n in data models observability observability-agents apps lakehouse; do
     kubectl -n "$n" get pods --field-selector=status.phase=Running \
       -o jsonpath='{range .items[*]}{.metadata.name} {.spec.priorityClassName}{"\n"}{end}'
   done | awk '$2 !~ /^lab-/'
@@ -105,8 +112,8 @@ check "Postgres pod reaches the Kubernetes API (CNPG needs it)" "kubectl -n data
   kubectl -n data exec pg-1 -c postgres -- timeout 5 bash -c '</dev/tcp/$KUBERNETES_SERVICE_HOST/$KUBERNETES_SERVICE_PORT'
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."
-check "Postgres databases litellm, mlflow" "kubectl -n data get database" \
-  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow')\" | grep -q 2"
+check "Postgres databases litellm, mlflow, lakekeeper" "kubectl -n data get database" \
+  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow','lakekeeper')\" | grep -q 3"
 check "Postgres NOT on the LAN ($HOST:5432 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
   bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/5432' 2>/dev/null"
 check "Valkey NOT on the LAN ($HOST:6379 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
@@ -117,6 +124,15 @@ check "Valkey" "kubectl -n data logs deploy/valkey" \
   kubectl -n data exec deploy/valkey -- sh -c 'REDISCLI_AUTH=$VALKEY_PASSWORD valkey-cli ping | grep -qx PONG'   # the pod's own variable: the password never leaves it
 check "Valkey refuses a client without the password (negative)" "the requirepass line in gitops/manifests/valkey/valkey.yaml" \
   kubectl -n data exec deploy/valkey -- sh -c 'valkey-cli ping 2>&1 | grep -q NOAUTH'
+
+echo "Lakehouse"
+DOOR=http://lakekeeper-read.lakehouse.svc.cluster.local:8181
+check "Garage is healthy" "kubectl -n lakehouse logs deploy/garage" \
+  bash -c "kubectl get --raw /api/v1/namespaces/lakehouse/services/garage:admin/proxy/health | grep -q operational"
+check "Lakekeeper answers through the read-only door" "kubectl -n lakehouse logs deploy/lakekeeper; kubectl -n lakehouse logs deploy/lakekeeper-read" \
+  env PROBE_NS=lakehouse bash -c "$(declare -f probe_pod); probe_pod um890 wget -q -T 10 -O /dev/null '$DOOR/catalog/v1/config?warehouse=lake'"
+check "the read-only door refuses a write (negative)" "limit_except in gitops/manifests/lakekeeper/config/nginx.conf" \
+  env PROBE_NS=lakehouse bash -c "$(declare -f probe_pod); probe_pod um890 sh -c 'wget -T 10 -O /dev/null --post-data={} $DOOR/catalog/v1/lake/namespaces 2>&1 | grep -q 403'"
 
 echo "Models"
 K="Authorization: Bearer $LITELLM_MASTER_KEY"
@@ -199,6 +215,8 @@ check "node-exporter NOT open to the LAN (pi4:9100 closed to the Aurora)" "ansib
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/9100' 2>/dev/null"
 check "Postgres backup succeeded in the last 26 h" "kubectl -n data get cronjob,job" \
   bash -c "kubectl -n data get cronjob pg-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
+check "lake backup succeeded in the last 26 h" "kubectl -n lakehouse get cronjob,job" \
+  bash -c "kubectl -n lakehouse get cronjob lake-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
 for job in um890:k3s pi4:kuma; do
   check "${job#*:} backup succeeded in the last 26 h" "ssh ${job%:*} systemctl status lab-backup-${job#*:}" \
     bash -c "ssh -o BatchMode=yes -o ConnectTimeout=5 ${job%:*} find /var/lib/lab-backup/${job#*:}.last-success -mmin -1560 | grep -q ."

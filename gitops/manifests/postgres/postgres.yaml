@@ -71,6 +71,12 @@ spec:
         login: true
         passwordSecret:
           name: pg-terraform
+      # Iceberg catalog (manifests/lakekeeper): owns only the database "lakekeeper".
+      - name: lakekeeper
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pg-lakekeeper
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
@@ -111,6 +117,21 @@ metadata:
 spec:
   name: terraform
   owner: terraform
+  cluster:
+    name: pg
+  databaseReclaimPolicy: retain
+---
+# Iceberg catalog: which tables exist and their current version. The data files are in Garage (lake-backup).
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: lakekeeper
+  namespace: data
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  name: lakekeeper
+  owner: lakekeeper
   cluster:
     name: pg
   databaseReclaimPolicy: retain

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Second copy of the pi4 restic repos on the Aurora's disk (doc 17 #4 follow-up).
 # Reads from pi4 over Tailscale (append-only server allows reads); writes ~/backups/restic/<job>.
-# Usage: scripts/aurora-backup-copy.sh [k3s|pg|kuma ...]   (default: all three)
+# Usage: scripts/aurora-backup-copy.sh [k3s|pg|kuma|lake ...]   (default: all four)
 # Secrets come from SOPS into env vars only — never printed, never in ps args, never on disk.
-# After a full run (all three jobs) it sends a heartbeat to the Kuma push monitor "aurora-copy"
+# After a full run (all four jobs) it sends a heartbeat to the Kuma push monitor "aurora-copy"
 # (group backup, 8-day heartbeat because the Aurora is often off). Token: aurora-copy-push-token
 # in secrets/hosts/backup.sops.yaml. A partial run (named jobs) sends none.
 set -euo pipefail
@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 ADDRESS=100.104.110.45              # pi4 Tailscale IP (REST server listens only here)
 DEST_ROOT="${HOME}/backups/restic"
 KUMA_URL=https://kuma.tail5d6999.ts.net   # Kuma via the Tailscale operator (tag:dev -> tag:lab-ui:443)
-JOBS=("$@"); FULL=0; [[ ${#JOBS[@]} -eq 0 ]] && JOBS=(k3s pg kuma) && FULL=1
+JOBS=("$@"); FULL=0; [[ ${#JOBS[@]} -eq 0 ]] && JOBS=(k3s pg kuma lake) && FULL=1
 
 secret() { sops decrypt --extract "[\"stringData\"][\"$1\"]" secrets/hosts/backup.sops.yaml; }
 

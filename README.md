@@ -175,6 +175,7 @@ Every night, to a restic REST server on pi4 (`/srv/backups/restic`, append-only,
 | --- | --- | --- | --- |
 | 03:10 | k3s state: `state.db`, `cred/`, `tls/`, `token` | um890, systemd timer | `ansible/k3s_state_backup.yml` |
 | 03:30 | `pg_dump` of every database | CronJob in `data` | `gitops/manifests/backup/` |
+| 04:10 | Files of the lakehouse (Garage bucket `lake`; its catalog is in `pg_dump`) | CronJob in `lakehouse` | `gitops/manifests/lake-backup/` |
 | 03:50 | Uptime Kuma | pi4, systemd timer | `ansible/appliance.yml` |
 
 Each job has its own repo and passwords, and tells Uptime Kuma when it succeeds; Kuma shows the job down after 26 hours
@@ -183,7 +184,7 @@ of silence (no notifications — check Kuma each morning). The runs also show in
 else), both made once by `scripts/new-backup-secrets.sh`. Don't change a restic password there by hand: the
 old backups would no longer open.
 
-- Test a restore: `./scripts/restore-test.sh`
+- Test a restore: `./scripts/restore-test.sh`; the lakehouse: `./scripts/lake-drill.sh restore`
 - Once a month, remove old backups (keeps 7 daily, 4 weekly, 6 monthly) and verify the rest:
   `ansible-playbook prune_backups.yml -K --check`, then without `--check`.
 

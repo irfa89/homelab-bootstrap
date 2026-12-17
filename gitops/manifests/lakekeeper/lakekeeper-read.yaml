@@ -1,0 +1,57 @@
+# The read-only door (config/nginx.conf): http://lakekeeper-read.lakehouse.svc.cluster.local:8181/catalog
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lakekeeper-read
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: lakekeeper-read}
+  template:
+    metadata:
+      labels: {app: lakekeeper-read}
+    spec:
+      priorityClassName: lab-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector:
+        lab/tier: main
+      securityContext:
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      containers:
+        - name: nginx
+          image: nginx:1.30-alpine
+          command: [nginx, -g, "daemon off;", -c, /config/nginx.conf]
+          ports:
+            - {name: http, containerPort: 8181}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101        # nginx
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: lakekeeper-read-config}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lakekeeper-read
+spec:
+  type: ClusterIP
+  selector: {app: lakekeeper-read}
+  ports:
+    - {port: 8181, targetPort: http}

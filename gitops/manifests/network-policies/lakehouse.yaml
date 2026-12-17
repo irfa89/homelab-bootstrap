@@ -1,0 +1,163 @@
+# NetworkPolicies for lakehouse (doc 23 step 2, option B). How to read these: apps.yaml.
+# kubectl port-forward (scripts/lake.sh on the Aurora) needs no rule.
+---
+# Nothing in, nothing out, unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: lakehouse
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: lakehouse
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {app: garage}}
+  policyTypes: [Ingress]
+  ingress:
+    # Step 3 adds the nightly jobs here, step 5 opsai's tools pod. Each has its own key.
+    - from:
+        - podSelector: {matchLabels: {app: lakekeeper}}
+        - podSelector: {matchLabels: {app: lake-backup}}
+      ports:
+        - {port: 3900, protocol: TCP}
+    - from:
+        - podSelector: {matchLabels: {app: garage-setup}}
+      ports:
+        - {port: 3903, protocol: TCP}
+---
+# Lakekeeper has no login: everyone in this list can drop tables. Keep it short. Readers belong in lakekeeper-read.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lakekeeper
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {app: lakekeeper}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Step 3 adds the nightly jobs here. opsai never.
+    - from:
+        - podSelector: {matchLabels: {app: lakekeeper-read}}
+        - podSelector: {matchLabels: {app: lakekeeper-setup}}
+      ports:
+        - {port: 8181, protocol: TCP}
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+      ports:
+        - {port: 5432, protocol: TCP}
+    - to:
+        - podSelector: {matchLabels: {app: garage}}
+      ports:
+        - {port: 3900, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lakekeeper-read
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {app: lakekeeper-read}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Step 5 adds opsai's tools pod here. The probe is check-lab.sh.
+    - from:
+        - podSelector: {matchLabels: {lab/probe: net}}
+      ports:
+        - {port: 8181, protocol: TCP}
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: lakekeeper}}
+      ports:
+        - {port: 8181, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: garage-setup
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {app: garage-setup}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: garage}}
+      ports:
+        - {port: 3903, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lakekeeper-setup
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {app: lakekeeper-setup}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: lakekeeper}}
+      ports:
+        - {port: 8181, protocol: TCP}
+---
+# Nightly copy. If pi4 ever gets a new Tailscale IP, change it here, in data.yaml and in the secrets.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lake-backup
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {app: lake-backup}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: garage}}
+      ports:
+        - {port: 3900, protocol: TCP}
+    # restic REST server: pi4's Tailscale IP (the one in secret lake-backup-restic)
+    - to:
+        - ipBlock: {cidr: 100.104.110.45/32}
+      ports:
+        - {port: 8000, protocol: TCP}
+    # Uptime Kuma on pi4 (Service -> EndpointSlice -> pi4)
+    - to:
+        - ipBlock: {cidr: 192.168.68.203/32}
+      ports:
+        - {port: 3001, protocol: TCP}
+---
+# Throwaway pods of check-lab.sh: they may try the read-only door, nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: net-probe
+  namespace: lakehouse
+spec:
+  podSelector: {matchLabels: {lab/probe: net}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: lakekeeper-read}}
+      ports:
+        - {port: 8181, protocol: TCP}
