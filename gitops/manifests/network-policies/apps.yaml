@@ -1,0 +1,73 @@
+# NetworkPolicies for apps (doc 21, stage 1). How to read these files:
+# - A policy selects pods; the rules list what may connect. Replies to an allowed connection are always allowed.
+# - A connection between two lab namespaces needs BOTH sides: egress at the source, ingress at the target.
+# - Rules match the real endpoint (pod, node or LAN address), not the Service's ClusterIP.
+# - The kubelet's probes, kubectl exec/port-forward and the API server's service proxy come from the pod's own
+#   node and are always allowed. hostNetwork pods (node-exporter) are not covered by NetworkPolicy.
+# - Not here on purpose: argocd, tailscale, cnpg-system, kube-system - the way in, and the way to undo a mistake.
+#
+# New app: one policy like homepage below (in: tailscale; out: only what it uses) + the ingress rule at each target.
+---
+# Nothing in, nothing out, unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: apps
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: apps
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# Dashboard. Homepage stage 2 (Argo CD widget) will also need egress to argocd, app.kubernetes.io/name=argocd-server :8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: homepage
+  namespace: apps
+spec:
+  podSelector: {matchLabels: {app: homepage}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Browser, through the Tailscale ProxyGroup
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tailscale}}
+      ports:
+        - {port: 3000, protocol: TCP}
+  egress:
+    # Kubernetes API (10.43.0.1:443 after DNAT = um890:6443)
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
+    # Prometheus widgets
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 9090, protocol: TCP}
+    # Uptime Kuma on pi4 (Service -> EndpointSlice -> pi4)
+    - to:
+        - ipBlock: {cidr: 192.168.68.203/32}
+      ports:
+        - {port: 3001, protocol: TCP}
+    # Ollama on the Aurora (site monitor)
+    - to:
+        - ipBlock: {cidr: 192.168.68.204/32}
+      ports:
+        - {port: 11434, protocol: TCP}

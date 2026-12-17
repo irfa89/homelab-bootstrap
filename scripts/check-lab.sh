@@ -47,6 +47,19 @@ pod_to_pod() { # pod_to_pod <from node> <to node> <namespace> <label> <port>
 check "pod on inspiron -> pod on um890 (Postgres)" "ssh inspiron 'ip route | grep flannel' (1 route expected since pi4 left k3s; none: restart k3s-agent)" \
   pod_to_pod inspiron um890 data cnpg.io/cluster=pg 5432
 
+echo "Network policies (negative)"
+# Each check starts a pod that no allow list names and tries one connection. The pod must print "blocked": a pod
+# that never ran prints nothing and fails the check. Ingress checks start in "default", which has no policies,
+# so it is the target's own policy that refuses.
+pod_ip() { kubectl -n "$1" get pods -l "$2" --field-selector status.phase=Running -o jsonpath='{.items[0].status.podIP}'; }
+blocked() { # blocked <from namespace> <target ip> <port>
+  [[ -n $2 ]] && PROBE_NS=$1 PROBE_LABEL=none probe_pod um890 sh -c "nc -z -w 3 $2 $3 && echo reached || echo blocked" | grep -qx blocked
+}
+check "apps: an unknown pod can't reach Postgres" "kubectl -n apps get networkpolicy" \
+  blocked apps "$(pod_ip data cnpg.io/cluster=pg)" 5432
+check "apps: an unknown pod can't reach the internet" "kubectl -n apps get networkpolicy" \
+  blocked apps 1.1.1.1 443
+
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
   kubectl -n argocd get applications --no-headers \

@@ -1,0 +1,23 @@
+# NetworkPolicies of the lab namespaces (doc 21): default-deny + allow lists. One app for all of them, so one
+# revert takes a stage back. Wave 3: after the workloads. k3s enforces them (embedded kube-router).
+# prune + finalizer: a file removed from Git is removed from the cluster, also when the whole app goes.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: network-policies
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfa89/homelab-bootstrap.git
+    targetRevision: main
+    path: gitops/manifests/network-policies
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
