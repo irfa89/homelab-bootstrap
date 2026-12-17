@@ -1,5 +1,5 @@
 # homelab-bootstrap repo settings. Imported 2026-12-09 from the live repo (generate-config-out, cleaned).
-# Rulesets / branch protection: Phase 3 (needs the lab-bot GitHub App).
+# Branch rules: ruleset.tf.
 resource "github_repository" "homelab_bootstrap" {
   name       = "homelab-bootstrap"
   visibility = "public"
