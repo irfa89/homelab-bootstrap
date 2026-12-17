@@ -38,6 +38,8 @@ spec:
               command: [bash, -euo, pipefail, -c]
               args:
                 - |
+                  # NetworkPolicy rules learn this pod's IP a moment after it starts: wait until Postgres answers.
+                  for try in {1..15}; do pg_isready -q -t 5 && break; sleep 2; done
                   dbs=$(psql -XAtc "select datname from pg_database
                     where datallowconn and not datistemplate and datname !~ '^restore_test_' order by 1")
                   [[ -n $dbs ]]

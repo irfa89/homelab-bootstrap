@@ -30,11 +30,13 @@ echo "Pod network"
 # checks below all go through um890. So connect from a pod on inspiron straight to pod IPs.
 # The probe is a throwaway busybox pod pinned to the "from" node (same image and restricted settings as the
 # Kuma path check below). It used to be Traefik's svclb pod, which disappears once Traefik is off (Finding 17).
-probe_pod() { # probe_pod <node> <command...>: run the command in a throwaway pod on <node>; exit code = the command's
+# NetworkPolicies: the label lab/probe=net is what the allow lists name. The pod waits 5 s before its one try,
+# because k3s adds a new pod's IP to the policy rules a moment AFTER the pod starts.
+probe_pod() { # [PROBE_NS=data] [PROBE_LABEL=net] probe_pod <node> <command...>: run the command in a throwaway pod on <node>; exit code = the command's
   local node=$1; shift
-  local cmd; cmd=$(printf '"%s",' "$@"); cmd="[${cmd%,}]"
-  kubectl -n data run "net-probe-$node-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.37 \
-    --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"'"$node"'"},"priorityClassName":"lab-batch","automountServiceAccountToken":false,"enableServiceLinks":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":'"$cmd"',"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
+  local cmd; cmd=$(printf '"%s",' "$@"); cmd=${cmd%,}
+  kubectl -n "${PROBE_NS:-data}" run "net-probe-$node-$RANDOM" --labels="lab/probe=${PROBE_LABEL:-net}" --rm -i --quiet --restart=Never --image=busybox:1.37 \
+    --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"'"$node"'"},"priorityClassName":"lab-batch","automountServiceAccountToken":false,"enableServiceLinks":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":["sh","-c","sleep 5; exec \"$@\"","sh",'"$cmd"'],"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
 }
 negate() { ! "$@"; }   # a negative check: passes only if the command fails
 pod_to_pod() { # pod_to_pod <from node> <to node> <namespace> <label> <port>
@@ -140,8 +142,7 @@ check "Grafana refuses an anonymous API call (negative: 401)" "grafana.ini auth.
 check "Uptime Kuma (https://kuma.$TS)" "ssh -t pi4 sudo docker compose -f /etc/lab-kuma/compose.yaml ps" \
   curl -fsS -m 10 -o /dev/null "https://kuma.$TS"
 check "Kuma reached through the cluster Service (pods -> pi4 LAN, the pg-backup + probe path)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
-  kubectl -n data run kuma-path-probe --rm -i --quiet --restart=Never --image=busybox:1.37 \
-    --overrides='{"spec":{"nodeSelector":{"lab/tier":"main"},"automountServiceAccountToken":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":["wget","-q","-T","10","-O","/dev/null","http://uptime-kuma.observability.svc.cluster.local:3001/"],"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
+  probe_pod um890 wget -q -T 10 -O /dev/null http://uptime-kuma.observability.svc.cluster.local:3001/
 check "pi4 is not a k3s node (appliance outside the cluster)" "doc 17: Pi leaves k3s" \
   bash -c "! kubectl get node pi4 >/dev/null 2>&1"
 check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kubectl -n tailscale get pods" \

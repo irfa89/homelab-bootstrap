@@ -20,9 +20,10 @@
       ip=$(timeout 10 kubectl -n {{ item.namespace }} get pods -l {{ item.label }} \
         --field-selector spec.nodeName={{ item.to }},status.phase=Running -o jsonpath='{.items[0].status.podIP}')
       test -n "$ip"
+      # lab/probe=net: the NetworkPolicies' allow lists name it. sleep 5: the rules learn a new pod's IP just after it starts.
       # Throwaway busybox pod on the "from" node (was Traefik's svclb pod, gone once Traefik is off — Finding 17).
-      timeout 60 kubectl -n data run "fw-probe-{{ item.from }}-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.37 \
-        --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"{{ item.from }}"},"priorityClassName":"lab-batch","automountServiceAccountToken":false,"enableServiceLinks":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":["nc","-z","-w","3","'"$ip"'","{{ item.port }}"],"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
+      timeout 60 kubectl -n data run "fw-probe-{{ item.from }}-$RANDOM" --labels=lab/probe=net --rm -i --quiet --restart=Never --image=busybox:1.37 \
+        --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"{{ item.from }}"},"priorityClassName":"lab-batch","automountServiceAccountToken":false,"enableServiceLinks":false,"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"lab-container"}},"containers":[{"name":"p","image":"busybox:1.37","command":["sh","-c","sleep 5; nc -z -w 3 '"$ip"' {{ item.port }}"],"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}},"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"32Mi"}}}]}}'
     executable: /bin/bash
   delegate_to: localhost
   become: false
