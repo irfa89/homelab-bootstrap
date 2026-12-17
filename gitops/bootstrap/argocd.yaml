@@ -27,3 +27,11 @@ spec:
         type: ClusterIP       # LAN port closed in Phase 2 W1 step 6c
         servicePortHttp: 8442
         servicePortHttps: 8443
+    # Read-only API account for the Homepage widget (doc 20 stage 2): no UI login, may only read applications.
+    # Token: UI > Settings > Accounts > homepage > Generate New -> scripts/new-homepage-secret.sh.
+    configs:
+      cm:
+        accounts.homepage: apiKey
+      rbac:
+        policy.csv: |
+          p, homepage, applications, get, */*, allow

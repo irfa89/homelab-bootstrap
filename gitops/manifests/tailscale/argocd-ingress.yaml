@@ -20,6 +20,12 @@ metadata:
     gethomepage.dev/description: GitOps from homelab-bootstrap
     gethomepage.dev/href: https://argocd.tail5d6999.ts.net
     gethomepage.dev/pod-selector: app.kubernetes.io/name=argocd-server
+    # Widget: read-only account "homepage" (gitops/bootstrap/argocd.yaml), token in Secret apps/homepage-widgets.
+    # The self-signed certificate on 8443 is fine: Homepage's widget proxy doesn't verify it.
+    gethomepage.dev/widget.type: argocd
+    gethomepage.dev/widget.url: https://argocd-server.argocd.svc.cluster.local:8443
+    gethomepage.dev/widget.key: "{{HOMEPAGE_VAR_ARGOCD_TOKEN}}"
+    gethomepage.dev/widget.fields: '["apps", "synced", "outOfSync", "degraded"]'
 spec:
   ingressClassName: tailscale
   defaultBackend:

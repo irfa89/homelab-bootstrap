@@ -34,7 +34,7 @@ spec:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
 ---
-# Dashboard. Homepage stage 2 (Argo CD widget) will also need egress to argocd, app.kubernetes.io/name=argocd-server :8080.
+# Dashboard.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -61,6 +61,12 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
       ports:
         - {port: 9090, protocol: TCP}
+    # Argo CD widget (Service port 8443 = container port 8080)
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: argocd}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: argocd-server}}
+      ports:
+        - {port: 8080, protocol: TCP}
     # Uptime Kuma on pi4 (Service -> EndpointSlice -> pi4)
     - to:
         - ipBlock: {cidr: 192.168.68.203/32}

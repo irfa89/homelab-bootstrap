@@ -53,6 +53,10 @@ metadata:
     gethomepage.dev/href: https://kuma.tail5d6999.ts.net
     gethomepage.dev/external: "true"
     gethomepage.dev/siteMonitor: http://uptime-kuma.observability.svc.cluster.local:3001
+    # Widget: reads Kuma's status page "lab" (made in the Kuma UI). It needs no login, so the slug is no secret.
+    gethomepage.dev/widget.type: uptimekuma
+    gethomepage.dev/widget.url: http://uptime-kuma.observability.svc.cluster.local:3001
+    gethomepage.dev/widget.slug: lab
 spec:
   ingressClassName: tailscale
   defaultBackend:
