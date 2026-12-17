@@ -1,0 +1,67 @@
+# Services WITHOUT an Ingress (ClusterIP only, or outside k3s). Everything that has an Ingress is
+# discovered from its gethomepage.dev/* annotations instead: don't list it here too, or it shows twice.
+# "app" + "podSelector" = the status dot (pods Running?). "app" must be set for the dot even when
+# podSelector does the matching.
+- Observability:
+    - Prometheus:
+        icon: prometheus.png
+        description: "No UI link: kubectl -n observability port-forward svc/kps-prometheus 9090:9090"
+        namespace: observability
+        app: prometheus
+        podSelector: app.kubernetes.io/name=prometheus
+        widget:
+          type: prometheus
+          url: http://kps-prometheus.observability.svc.cluster.local:9090
+    - Lab health:
+        icon: alertmanager.png
+        description: Firing lab alerts and the pi4 appliance (Prometheus queries)
+        widget:
+          type: prometheusmetric
+          url: http://kps-prometheus.observability.svc.cluster.local:9090
+          refreshInterval: 60000
+          metrics:
+            - label: Firing alerts
+              query: count(ALERTS{alertstate="firing", alertname!="Watchdog"}) or vector(0)
+            - label: pi4 /srv/backups
+              query: 100 * (1 - node_filesystem_avail_bytes{instance="192.168.68.203:9100", mountpoint="/srv/backups"} / node_filesystem_size_bytes{instance="192.168.68.203:9100", mountpoint="/srv/backups"})
+              format:
+                type: percent
+                options: {maximumFractionDigits: 0}
+            - label: pi4 memory
+              query: 100 * (1 - node_memory_MemAvailable_bytes{instance="192.168.68.203:9100"} / node_memory_MemTotal_bytes{instance="192.168.68.203:9100"})
+              format:
+                type: percent
+                options: {maximumFractionDigits: 0}
+    - Loki:
+        icon: loki.png
+        href: https://grafana.tail5d6999.ts.net/explore
+        description: Logs, 7 days (opens Grafana Explore)
+        namespace: observability
+        app: loki
+        podSelector: app.kubernetes.io/name=loki
+
+- AI and models:
+    - Ollama (Aurora GPU):
+        icon: ollama.png
+        description: qwen3:8b on the RTX 2060 Super. Red when Aurora sleeps.
+        siteMonitor: http://192.168.68.204:11434/api/version   # same address LiteLLM uses (litellm/config.yaml)
+    - Ollama embed:
+        icon: ollama.png
+        description: nomic-embed-text (768 dims) on um890 CPU
+        namespace: models
+        app: ollama-embed
+        podSelector: app=ollama-embed
+
+- Data:
+    - Postgres:
+        icon: postgres.png
+        description: "CNPG pg 18 + pgvector. kubectl -n data port-forward svc/pg-rw 5432:5432"
+        namespace: data
+        app: pg
+        podSelector: cnpg.io/cluster=pg
+    - Valkey:
+        icon: valkey.png
+        description: Cache only, no persistence
+        namespace: data
+        app: valkey
+        podSelector: app=valkey

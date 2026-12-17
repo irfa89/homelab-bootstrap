@@ -1,0 +1,11 @@
+# Opened by your browser, not by the pod.
+- Links:
+    - homelab-bootstrap:
+        - icon: github.png
+          href: https://github.com/irfa89/homelab-bootstrap
+    - Tailscale admin:
+        - icon: tailscale.png
+          href: https://login.tailscale.com/admin/machines
+    - Homepage docs:
+        - icon: homepage.png
+          href: https://gethomepage.dev/configs/

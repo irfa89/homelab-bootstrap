@@ -73,6 +73,15 @@ metadata:
   annotations:
     tailscale.com/proxy-group: ingress
     tailscale.com/tags: tag:lab-ui
+    # Homepage discovery
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: LiteLLM
+    gethomepage.dev/group: AI and models
+    gethomepage.dev/weight: "10"
+    gethomepage.dev/icon: sh-litellm
+    gethomepage.dev/description: Model gateway (local-chat, embed). Admin UI at /ui
+    gethomepage.dev/href: https://litellm.tail5d6999.ts.net/ui
+    gethomepage.dev/pod-selector: app=litellm
 spec:
   ingressClassName: tailscale
   defaultBackend:

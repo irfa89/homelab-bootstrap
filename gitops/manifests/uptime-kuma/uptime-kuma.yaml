@@ -42,6 +42,17 @@ metadata:
   annotations:
     tailscale.com/proxy-group: ingress
     tailscale.com/tags: tag:lab-ui
+    # Homepage discovery. external: no pods in k3s (Kuma runs on pi4), so no pod status dot; the site
+    # monitor checks the same Service path the probes use (pod -> EndpointSlice -> pi4:3001).
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: Uptime Kuma
+    gethomepage.dev/group: Platform
+    gethomepage.dev/weight: "20"
+    gethomepage.dev/icon: uptime-kuma.png
+    gethomepage.dev/description: Outside-in checks, on pi4
+    gethomepage.dev/href: https://kuma.tail5d6999.ts.net
+    gethomepage.dev/external: "true"
+    gethomepage.dev/siteMonitor: http://uptime-kuma.observability.svc.cluster.local:3001
 spec:
   ingressClassName: tailscale
   defaultBackend:

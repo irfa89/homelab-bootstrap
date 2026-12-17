@@ -146,6 +146,8 @@ check "pi4 is not a k3s node (appliance outside the cluster)" "doc 17: Pi leaves
   bash -c "! kubectl get node pi4 >/dev/null 2>&1"
 check "Argo CD (https://argocd.$TS)" "kubectl -n argocd get ingress argocd; kubectl -n tailscale get pods" \
   curl -fsS -m 10 -o /dev/null "https://argocd.$TS/healthz"
+check "Homepage (https://home.$TS)" "kubectl -n apps get pods -l app=homepage; kubectl -n apps logs deploy/homepage" \
+  curl -fsS -m 10 -o /dev/null "https://home.$TS/api/healthcheck"
 
 echo "LAN exposure (negative)"
 # Phase 2 W1 step 6c: the UIs are ClusterIP; no node may answer on their old LAN ports.

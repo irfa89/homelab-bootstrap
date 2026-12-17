@@ -1,0 +1,5 @@
+# In-cluster ServiceAccount (RBAC in homepage.yaml). Discovery from plain Ingresses only.
+mode: cluster
+ingress: true
+traefik: false
+gateway: false

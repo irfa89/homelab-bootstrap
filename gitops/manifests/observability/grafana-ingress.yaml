@@ -9,6 +9,15 @@ metadata:
   annotations:
     tailscale.com/proxy-group: ingress
     tailscale.com/tags: tag:lab-ui
+    # Homepage discovery. No Grafana widget: its stats endpoint needs a Grafana server-admin login.
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: Grafana
+    gethomepage.dev/group: Observability
+    gethomepage.dev/weight: "10"
+    gethomepage.dev/icon: grafana.png
+    gethomepage.dev/description: Dashboards, logs, the lab alert rules
+    gethomepage.dev/href: https://grafana.tail5d6999.ts.net
+    gethomepage.dev/pod-selector: app.kubernetes.io/name=grafana
 spec:
   ingressClassName: tailscale
   defaultBackend:

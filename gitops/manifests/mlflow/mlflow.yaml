@@ -98,6 +98,15 @@ metadata:
   annotations:
     tailscale.com/proxy-group: ingress
     tailscale.com/tags: tag:lab-ui
+    # Homepage discovery
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: MLflow
+    gethomepage.dev/group: AI and models
+    gethomepage.dev/weight: "20"
+    gethomepage.dev/icon: si-mlflow
+    gethomepage.dev/description: Traces and experiments
+    gethomepage.dev/href: https://mlflow.tail5d6999.ts.net
+    gethomepage.dev/pod-selector: app=mlflow
 spec:
   ingressClassName: tailscale
   defaultBackend:

@@ -1,0 +1,26 @@
+# Homepage (gethomepage.dev): one page with every lab UI at https://home.tail5d6999.ts.net.
+# New apps appear by themselves when their Ingress carries the gethomepage.dev/* annotations
+# (see the existing Ingresses, e.g. gitops/manifests/mlflow/mlflow.yaml). Stateless: no PVC, no database.
+# Wave 2: after the apps it links to. Plain manifests (no chart), so automated from the start, like mlflow.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: homepage
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfa89/homelab-bootstrap.git
+    targetRevision: main
+    path: gitops/manifests/homepage
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: apps
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false          # the namespaces app owns apps

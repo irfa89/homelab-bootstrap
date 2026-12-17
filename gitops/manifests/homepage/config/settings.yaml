@@ -1,0 +1,28 @@
+# https://gethomepage.dev/configs/settings/ (checked against v2.10.0 docs)
+title: Home lab
+description: k3s on um890 + inspiron, pi4 appliance, Aurora GPU
+theme: dark
+color: slate
+headerStyle: clean
+statusStyle: dot          # green/red dot for pod status and site monitors
+target: _blank
+disableUpdateCheck: true  # the release check calls api.github.com from the pod; the lab keeps egress inside
+disableIndexing: true
+# Group order. Discovered groups (Ingress annotations) and services.yaml groups with the same name merge;
+# discovered services are listed first inside a group.
+layout:
+  Platform:
+    style: row
+    columns: 4
+  Observability:
+    style: row
+    columns: 4
+  AI and models:
+    style: row
+    columns: 4
+  Data:
+    style: row
+    columns: 4
+  Links:
+    style: row
+    columns: 4

@@ -1,0 +1,19 @@
+# Top bar. Kubernetes widget = metrics-server data for um890 + inspiron (pi4 and Aurora are not nodes;
+# pi4 is in "Lab health" under Observability).
+- kubernetes:
+    cluster:
+      show: true
+      cpu: true
+      memory: true
+      showLabel: true
+      label: cluster
+    nodes:
+      show: true
+      cpu: true
+      memory: true
+      showLabel: true
+- datetime:
+    text_size: md
+    format:
+      dateStyle: medium
+      timeStyle: short
