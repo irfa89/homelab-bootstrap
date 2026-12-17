@@ -61,6 +61,8 @@ check "apps: an unknown pod can't reach the internet" "kubectl -n apps get netwo
   blocked apps 1.1.1.1 443
 check "models: only Tailscale reaches LiteLLM" "kubectl -n models get networkpolicy" \
   blocked default "$(pod_ip models app=litellm)" 4000
+check "data: an unknown pod can't reach Postgres" "kubectl -n data get networkpolicy" \
+  blocked default "$(pod_ip data cnpg.io/cluster=pg)" 5432
 
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
@@ -95,6 +97,8 @@ check "Pod Security rejects a privileged pod (negative)" "kubectl get ns models 
   bash -c "kubectl -n models run psa-probe --image=busybox:1.37 --restart=Never --dry-run=server --overrides='{\"spec\":{\"containers\":[{\"name\":\"psa-probe\",\"image\":\"busybox:1.37\",\"securityContext\":{\"privileged\":true}}]}}' 2>&1 | grep -q 'violates PodSecurity'"
 
 echo "Data"
+check "Postgres pod reaches the Kubernetes API (CNPG needs it)" "kubectl -n data get networkpolicy postgres -o yaml" \
+  kubectl -n data exec pg-1 -c postgres -- timeout 5 bash -c '</dev/tcp/$KUBERNETES_SERVICE_HOST/$KUBERNETES_SERVICE_PORT'
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."
 check "Postgres databases litellm, mlflow" "kubectl -n data get database" \
