@@ -59,6 +59,8 @@ check "apps: an unknown pod can't reach Postgres" "kubectl -n apps get networkpo
   blocked apps "$(pod_ip data cnpg.io/cluster=pg)" 5432
 check "apps: an unknown pod can't reach the internet" "kubectl -n apps get networkpolicy" \
   blocked apps 1.1.1.1 443
+check "models: only Tailscale reaches LiteLLM" "kubectl -n models get networkpolicy" \
+  blocked default "$(pod_ip models app=litellm)" 4000
 
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
