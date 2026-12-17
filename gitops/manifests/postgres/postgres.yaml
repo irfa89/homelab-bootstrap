@@ -83,6 +83,12 @@ spec:
         login: true
         passwordSecret:
           name: pg-airflow
+      # The nightly job lake_publish: owns only the database "lake_gold", small copies of the lakehouse's gold tables.
+      - name: lake_gold
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pg-lake-gold
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
@@ -152,6 +158,20 @@ metadata:
 spec:
   name: airflow
   owner: airflow
+  cluster:
+    name: pg
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: lake-gold
+  namespace: data
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+spec:
+  name: lake_gold
+  owner: lake_gold
   cluster:
     name: pg
   databaseReclaimPolicy: retain

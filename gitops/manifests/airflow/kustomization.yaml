@@ -14,3 +14,6 @@ configMapGenerator:
       - .airflowignore=dags/airflowignore
       - dags/lab_pod.py
       - dags/lab_smoke.py
+      - dags/lake_jobs.py
+      - dags/lake_nightly.py
+      - dags/lake_cleanup.py

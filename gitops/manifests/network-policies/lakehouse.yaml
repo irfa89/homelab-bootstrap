@@ -36,7 +36,14 @@ spec:
   podSelector: {matchLabels: {app: garage}}
   policyTypes: [Ingress]
   ingress:
-    # Step 3 adds the nightly jobs here, step 5 opsai's tools pod. Each has its own key.
+    # The nightly jobs, in batch. Step 5 adds opsai's tools pod. Each has its own key.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch}}
+          podSelector:
+            matchExpressions:
+              - {key: lab/job, operator: In, values: [lake-export, lake-dbt, lake-publish, lake-cleanup]}
+      ports:
+        - {port: 3900, protocol: TCP}
     - from:
         - podSelector: {matchLabels: {app: lakekeeper}}
         - podSelector: {matchLabels: {app: lake-backup}}
@@ -57,7 +64,14 @@ spec:
   podSelector: {matchLabels: {app: lakekeeper}}
   policyTypes: [Ingress, Egress]
   ingress:
-    # Step 3 adds the nightly jobs here. opsai never.
+    # The nightly jobs that write. opsai never.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch}}
+          podSelector:
+            matchExpressions:
+              - {key: lab/job, operator: In, values: [lake-export, lake-dbt, lake-cleanup]}
+      ports:
+        - {port: 8181, protocol: TCP}
     - from:
         - podSelector: {matchLabels: {app: lakekeeper-read}}
         - podSelector: {matchLabels: {app: lakekeeper-setup}}
@@ -83,7 +97,12 @@ spec:
   podSelector: {matchLabels: {app: lakekeeper-read}}
   policyTypes: [Ingress, Egress]
   ingress:
-    # Step 5 adds opsai's tools pod here. The probe is check-lab.sh.
+    # lake-publish only reads. Step 5 adds opsai's tools pod here. The probe is check-lab.sh.
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch}}
+          podSelector: {matchLabels: {lab/job: lake-publish}}
+      ports:
+        - {port: 8181, protocol: TCP}
     - from:
         - podSelector: {matchLabels: {lab/probe: net}}
       ports:

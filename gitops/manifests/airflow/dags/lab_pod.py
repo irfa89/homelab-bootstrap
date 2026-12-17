@@ -6,8 +6,12 @@ so a heavy job can't take memory from the scheduler.
 from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
 
 
-def lab_pod(task_id, image, command, *, memory="256Mi", memory_limit=None, cpu_limit="1", env=None, uid=1000, **kwargs):
-    """command is a list. memory is reserved; memory_limit (default: the same) and cpu_limit are hard limits."""
+def lab_pod(task_id, image, command, *, memory="256Mi", memory_limit=None, cpu_limit="1", env=None, secrets=(),
+            uid=1000, **kwargs):
+    """command is a list. memory is reserved; memory_limit (default: the same) and cpu_limit are hard limits.
+
+    secrets: names of Secrets in "batch"; every key in them becomes an environment variable of the pod.
+    """
     return KubernetesPodOperator(
         task_id=task_id,
         name=task_id.replace("_", "-"),
@@ -38,6 +42,7 @@ def lab_pod(task_id, image, command, *, memory="256Mi", memory_limit=None, cpu_l
                     "image": image,
                     "command": command,
                     "env": [{"name": k, "value": str(v)} for k, v in (env or {}).items()],
+                    "envFrom": [{"secretRef": {"name": s}} for s in secrets],
                     "securityContext": {
                         "runAsNonRoot": True,
                         "runAsUser": uid,

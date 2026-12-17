@@ -59,6 +59,12 @@ spec:
               - {key: app, operator: In, values: [airflow-api-server, airflow-scheduler, airflow-dag-processor, airflow-setup]}
       ports:
         - {port: 5432, protocol: TCP}
+    # Nightly job: gold tables -> database lake_gold
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch}}
+          podSelector: {matchLabels: {lab/job: lake-publish}}
+      ports:
+        - {port: 5432, protocol: TCP}
     - from:
         - podSelector: {matchLabels: {app: pg-backup}}
       ports:

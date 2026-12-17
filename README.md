@@ -16,6 +16,7 @@ the age key that opens them is on the Aurora and in Bitwarden, never in Git or t
 | LiteLLM | https://litellm.tail5d6999.ts.net/v1 | One address for all models: `local-chat`, `cloud-chat`, `embed` |
 | MLflow | https://mlflow.tail5d6999.ts.net | Traces of every AI call, experiments |
 | Airflow | https://airflow.tail5d6999.ts.net | Runs everything scheduled; each task is a short-lived pod in `batch`. Login: shariq, password in Bitwarden / `secrets/airflow.sops.yaml` |
+| Lakehouse | no UI: `scripts/lake.sh` on the Aurora; small gold tables in the Postgres database `lake_gold` | History of the lab beyond Prometheus' 7 days: Iceberg tables (Garage + Lakekeeper), filled every night at 01:00 by the DAG `lake_nightly` (code: `lakehouse/jobs/`) |
 | Uptime Kuma | https://kuma.tail5d6999.ts.net | Status of every service and backup (13 monitors, incl. `prometheus-watchdog`); checked each morning, no notifications (Docker on pi4, outside k3s) |
 | Grafana | https://grafana.tail5d6999.ts.net | Dashboards for all three machines and every pod, logs (Explore → Loki), the 7 lab alert rules. Login: admin, password in Bitwarden / `secrets/grafana.sops.yaml` |
 | Prometheus + Alertmanager | no UI on the network: `kubectl -n observability port-forward svc/kps-prometheus 9090:9090` | Metrics, 7 days. Alertmanager notifies no one; it only sends the Watchdog to Kuma every minute |
@@ -35,7 +36,8 @@ secrets/            encrypted Kubernetes Secrets, loaded by hand (Argo CD does n
 scripts/            apply-secrets.sh (secrets/ -> cluster), check-lab.sh (is it all working? 54 checks),
                     restore-test.sh, new-*-secret.sh (make secrets without printing them)
 apps/rag-starter/   the starter app (code, tests, Dockerfile) — parked; runs locally only
-.github/workflows/  rag-starter build (manual only while parked)
+lakehouse/          the nightly jobs (jobs/, image ghcr.io/irfa89/lake-jobs), query tools (tools/), restore drill (drill/)
+.github/workflows/  lake-jobs (tests, builds and pushes that image), rag-starter build (manual only while parked)
 ```
 
 ## Setup (all commands on the Aurora)

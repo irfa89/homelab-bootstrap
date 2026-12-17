@@ -117,8 +117,8 @@ check "Postgres pod reaches the Kubernetes API (CNPG needs it)" "kubectl -n data
   kubectl -n data exec pg-1 -c postgres -- timeout 5 bash -c '</dev/tcp/$KUBERNETES_SERVICE_HOST/$KUBERNETES_SERVICE_PORT'
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."
-check "Postgres databases litellm, mlflow, lakekeeper, airflow" "kubectl -n data get database" \
-  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow','lakekeeper','airflow')\" | grep -q 4"
+check "Postgres databases litellm, mlflow, lakekeeper, airflow, lake_gold" "kubectl -n data get database" \
+  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow','lakekeeper','airflow','lake_gold')\" | grep -q 5"
 check "Postgres NOT on the LAN ($HOST:5432 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
   bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/5432' 2>/dev/null"
 check "Valkey NOT on the LAN ($HOST:6379 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
@@ -149,6 +149,12 @@ check "Airflow: no DAG file has an error" "Airflow UI -> Dags (red banner)" \
   bash -c "$(declare -f airflow_sql); airflow_sql 'select count(*) from import_error' | grep -qx 0"
 check "Airflow: the last lab_smoke run succeeded (last 26 h)" "Airflow UI -> lab_smoke" \
   bash -c "$(declare -f airflow_sql); airflow_sql \"select state = 'success' and end_date > now() - interval '26 hours' from dag_run where dag_id = 'lab_smoke' and state not in ('running', 'queued') order by start_date desc limit 1\" | grep -qx t"
+check "Airflow: the last lake_nightly run succeeded (last 26 h)" "Airflow UI -> lake_nightly; doc 27" \
+  bash -c "$(declare -f airflow_sql); airflow_sql \"select state = 'success' and end_date > now() - interval '26 hours' from dag_run where dag_id = 'lake_nightly' and state not in ('running', 'queued') order by start_date desc limit 1\" | grep -qx t"
+check "gold has yesterday for all 3 machines (copy in Postgres)" "Airflow UI -> lake_nightly -> lake_publish" \
+  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d lake_gold -XtAc \"select count(*) from machine_daily where day = (now() at time zone 'America/New_York' - interval '26 hours')::date and up_pct is not null\" | grep -qx 3"
+check "batch: a pod that isn't a lake job can't reach Lakekeeper (negative)" "kubectl -n batch get networkpolicy" \
+  blocked batch "$(pod_ip lakehouse app=lakekeeper)" 8181
 check "Airflow's scheduler may not read secrets or leave batch (negative)" "gitops/manifests/airflow/rbac.yaml" \
   bash -c "as='--as=system:serviceaccount:airflow:airflow-scheduler'; kubectl auth can-i create pods -n batch \$as -q && ! kubectl auth can-i get secrets -n batch \$as -q && ! kubectl auth can-i create pods -n data \$as -q && ! kubectl auth can-i create pods --subresource=exec -n batch \$as -q"
 

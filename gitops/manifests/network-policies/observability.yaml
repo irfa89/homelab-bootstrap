@@ -47,6 +47,12 @@ spec:
           podSelector: {matchLabels: {app: homepage}}
       ports:
         - {port: 9090, protocol: TCP}
+    # Nightly job: yesterday's metrics -> lakehouse
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: batch}}
+          podSelector: {matchLabels: {lab/job: lake-export}}
+      ports:
+        - {port: 9090, protocol: TCP}
   egress:
     # um890: Kubernetes API, kubelet, node-exporter
     - to:

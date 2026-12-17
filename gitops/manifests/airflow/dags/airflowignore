@@ -1,2 +1,3 @@
 # The mounted ConfigMap also holds the folders ..data and ..<time>: without this line every DAG would be found twice.
 ..*
+lake_jobs.py

@@ -27,3 +27,83 @@ spec:
       ports:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
+---
+# DAG lake_nightly, task 1: Prometheus -> lakehouse
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lake-export
+  namespace: batch
+spec:
+  podSelector: {matchLabels: {lab/job: lake-export}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 9090, protocol: TCP}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lakehouse}}
+          podSelector: {matchLabels: {app: garage}}
+      ports:
+        - {port: 3900, protocol: TCP}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lakehouse}}
+          podSelector: {matchLabels: {app: lakekeeper}}
+      ports:
+        - {port: 8181, protocol: TCP}
+---
+# Task 2 (dbt) and the weekly cleanup: the lakehouse, nothing else
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lake-write
+  namespace: batch
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: lab/job, operator: In, values: [lake-dbt, lake-cleanup]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lakehouse}}
+          podSelector: {matchLabels: {app: garage}}
+      ports:
+        - {port: 3900, protocol: TCP}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lakehouse}}
+          podSelector: {matchLabels: {app: lakekeeper}}
+      ports:
+        - {port: 8181, protocol: TCP}
+---
+# Task 3: reads gold through the read-only door, writes the copy to Postgres, then the heartbeat
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lake-publish
+  namespace: batch
+spec:
+  podSelector: {matchLabels: {lab/job: lake-publish}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lakehouse}}
+          podSelector: {matchLabels: {app: garage}}
+      ports:
+        - {port: 3900, protocol: TCP}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: lakehouse}}
+          podSelector: {matchLabels: {app: lakekeeper-read}}
+      ports:
+        - {port: 8181, protocol: TCP}
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+      ports:
+        - {port: 5432, protocol: TCP}
+    # Uptime Kuma on pi4 (Service -> EndpointSlice -> pi4)
+    - to:
+        - ipBlock: {cidr: 192.168.68.203/32}
+      ports:
+        - {port: 3001, protocol: TCP}
