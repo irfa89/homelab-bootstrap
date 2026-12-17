@@ -20,17 +20,16 @@ spec:
       containers:
         - name: valkey
           image: valkey/valkey:9.2.1
+          # The password reaches valkey-server as config text on stdin ("-"), never as an argument: arguments show
+          # up in process lists and in the container's stored start command (audit A12).
+          command: [sh, -euc]
           args:
-            - --requirepass
-            - $(VALKEY_PASSWORD)
-            - --save
-            - ""
-            - --appendonly
-            - "no"
-            - --maxmemory
-            - 512mb
-            - --maxmemory-policy
-            - allkeys-lru
+            - |
+              : "${VALKEY_PASSWORD:?}"   # no password: stop, never start an open server
+              exec docker-entrypoint.sh valkey-server - --save "" --appendonly no \
+                --maxmemory 512mb --maxmemory-policy allkeys-lru <<EOF
+              requirepass "$VALKEY_PASSWORD"
+              EOF
           env:
             - name: VALKEY_PASSWORD
               valueFrom:

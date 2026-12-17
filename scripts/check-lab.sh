@@ -4,9 +4,9 @@
 # Each line prints OK or FAIL with a hint. Safe to run any time.
 set -uo pipefail
 
-# The two passwords the checks need come from the live Secrets and are never printed.
+# The LiteLLM key the checks need comes from the live Secret and is never printed.
 secret_value() { kubectl -n "$1" get secret "$2" -o json | jq -er --arg k "$3" '.data[$k] | @base64d'; }
-VALKEY_PASSWORD=$(secret_value data valkey password) && LITELLM_MASTER_KEY=$(secret_value models litellm-env LITELLM_MASTER_KEY) \
+LITELLM_MASTER_KEY=$(secret_value models litellm-env LITELLM_MASTER_KEY) \
   || { echo "Cannot read the lab secrets — is the cluster up? If so: ./scripts/apply-secrets.sh"; exit 1; }
 
 HOST=${LAB_HOST:-um890}
@@ -114,7 +114,9 @@ check "Valkey NOT on the LAN ($HOST:6379 closed)" "kubectl get svc -A --field-se
 check "platform-probe pushed Postgres + Valkey to Kuma in the last 15 min" "kubectl -n data get cronjob,job -l app=platform-probe" \
   bash -c "kubectl -n data get cronjob platform-probe -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 900'"
 check "Valkey" "kubectl -n data logs deploy/valkey" \
-  bash -c "kubectl -n data exec deploy/valkey -- valkey-cli --no-auth-warning -a '$VALKEY_PASSWORD' ping | grep -q PONG"
+  kubectl -n data exec deploy/valkey -- sh -c 'REDISCLI_AUTH=$VALKEY_PASSWORD valkey-cli ping | grep -qx PONG'   # the pod's own variable: the password never leaves it
+check "Valkey refuses a client without the password (negative)" "the requirepass line in gitops/manifests/valkey/valkey.yaml" \
+  kubectl -n data exec deploy/valkey -- sh -c 'valkey-cli ping 2>&1 | grep -q NOAUTH'
 
 echo "Models"
 K="Authorization: Bearer $LITELLM_MASTER_KEY"
