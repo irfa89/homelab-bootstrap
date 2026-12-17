@@ -15,6 +15,7 @@ the age key that opens them is on the Aurora and in Bitwarden, never in Git or t
 | ~~Neo4j~~ | parked 2026-12-07 | Knowledge graphs / GraphRAG (Phase 5 option) |
 | LiteLLM | https://litellm.tail5d6999.ts.net/v1 | One address for all models: `local-chat`, `cloud-chat`, `embed` |
 | MLflow | https://mlflow.tail5d6999.ts.net | Traces of every AI call, experiments |
+| Airflow | https://airflow.tail5d6999.ts.net | Runs everything scheduled; each task is a short-lived pod in `batch`. Login: shariq, password in Bitwarden / `secrets/airflow.sops.yaml` |
 | Uptime Kuma | https://kuma.tail5d6999.ts.net | Status of every service and backup (13 monitors, incl. `prometheus-watchdog`); checked each morning, no notifications (Docker on pi4, outside k3s) |
 | Grafana | https://grafana.tail5d6999.ts.net | Dashboards for all three machines and every pod, logs (Explore → Loki), the 7 lab alert rules. Login: admin, password in Bitwarden / `secrets/grafana.sops.yaml` |
 | Prometheus + Alertmanager | no UI on the network: `kubectl -n observability port-forward svc/kps-prometheus 9090:9090` | Metrics, 7 days. Alertmanager notifies no one; it only sends the Watchdog to Kuma every minute |

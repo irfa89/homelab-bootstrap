@@ -1,0 +1,27 @@
+# Airflow 3: runs everything scheduled (doc 23 step 3). Needs Postgres (wave 0). Its jobs run as pods in "batch".
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: airflow
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/irfa89/homelab-bootstrap.git
+    targetRevision: main
+    path: gitops/manifests/airflow
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: airflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m

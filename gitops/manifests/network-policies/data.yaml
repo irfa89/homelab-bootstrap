@@ -53,6 +53,13 @@ spec:
       ports:
         - {port: 5432, protocol: TCP}
     - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: airflow}}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [airflow-api-server, airflow-scheduler, airflow-dag-processor, airflow-setup]}
+      ports:
+        - {port: 5432, protocol: TCP}
+    - from:
         - podSelector: {matchLabels: {app: pg-backup}}
       ports:
         - {port: 5432, protocol: TCP}

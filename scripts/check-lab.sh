@@ -75,6 +75,11 @@ check "lakehouse: an unknown pod can't reach Garage" "kubectl -n lakehouse get n
 check "lakehouse: a reader can't go around the read-only door" "kubectl -n lakehouse get networkpolicy lakekeeper net-probe" \
   bash -c "$(declare -f probe_pod); PROBE_NS=lakehouse probe_pod um890 sh -c 'nc -z -w 3 $(pod_ip lakehouse app=lakekeeper) 8181 && echo reached || echo blocked' | grep -qx blocked"
 
+check "airflow: an unknown pod can't reach Airflow" "kubectl -n airflow get networkpolicy" \
+  blocked default "$(pod_ip airflow app=airflow-api-server)" 8080
+check "batch: an unknown pod can't reach Postgres" "kubectl -n batch get networkpolicy" \
+  blocked batch "$(pod_ip data cnpg.io/cluster=pg)" 5432
+
 echo "Argo CD"
 if kubectl -n argocd get applications >/dev/null 2>&1; then
   kubectl -n argocd get applications --no-headers \
@@ -85,12 +90,12 @@ else
 fi
 
 echo "Guardrails"
-for ns in data models observability apps lakehouse; do
+for ns in data models observability apps lakehouse airflow batch; do
   check "$ns: quota + LimitRange" "kubectl -n $ns get resourcequota,limitrange" \
     bash -c "kubectl -n $ns get resourcequota quota && kubectl -n $ns get limitrange defaults"
 done
 no_priority() { # running pods in the lab namespaces without a lab-* PriorityClass
-  for n in data models observability observability-agents apps lakehouse; do
+  for n in data models observability observability-agents apps lakehouse airflow batch; do
     kubectl -n "$n" get pods --field-selector=status.phase=Running \
       -o jsonpath='{range .items[*]}{.metadata.name} {.spec.priorityClassName}{"\n"}{end}'
   done | awk '$2 !~ /^lab-/'
@@ -112,8 +117,8 @@ check "Postgres pod reaches the Kubernetes API (CNPG needs it)" "kubectl -n data
   kubectl -n data exec pg-1 -c postgres -- timeout 5 bash -c '</dev/tcp/$KUBERNETES_SERVICE_HOST/$KUBERNETES_SERVICE_PORT'
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."
-check "Postgres databases litellm, mlflow, lakekeeper" "kubectl -n data get database" \
-  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow','lakekeeper')\" | grep -q 3"
+check "Postgres databases litellm, mlflow, lakekeeper, airflow" "kubectl -n data get database" \
+  bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow','lakekeeper','airflow')\" | grep -q 4"
 check "Postgres NOT on the LAN ($HOST:5432 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
   bash -c "! timeout 3 bash -c '</dev/tcp/$HOST/5432' 2>/dev/null"
 check "Valkey NOT on the LAN ($HOST:6379 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
@@ -133,6 +138,19 @@ check "Lakekeeper answers through the read-only door" "kubectl -n lakehouse logs
   env PROBE_NS=lakehouse bash -c "$(declare -f probe_pod); probe_pod um890 wget -q -T 10 -O /dev/null '$DOOR/catalog/v1/config?warehouse=lake'"
 check "the read-only door refuses a write (negative)" "limit_except in gitops/manifests/lakekeeper/config/nginx.conf" \
   env PROBE_NS=lakehouse bash -c "$(declare -f probe_pod); probe_pod um890 sh -c 'wget -T 10 -O /dev/null --post-data={} $DOOR/catalog/v1/lake/namespaces 2>&1 | grep -q 403'"
+
+echo "Airflow"
+check "Airflow: database, scheduler and DAG processor are healthy" "https://airflow.$TS/api/v2/monitor/health; kubectl -n airflow get pods" \
+  bash -c "curl -fsS -m 10 https://airflow.$TS/api/v2/monitor/health | jq -e '[.metadatabase, .scheduler, .dag_processor] | all(.status == \"healthy\")'"   # no triggerer by design
+check "Airflow refuses an API call without a login (negative: 401)" "AIRFLOW__CORE__AUTH_MANAGER in gitops/manifests/airflow/env.properties" \
+  bash -c "[ \"\$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://airflow.$TS/api/v2/dags)\" = 401 ]"
+airflow_sql() { kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d airflow -XtAc "$1"; }
+check "Airflow: no DAG file has an error" "Airflow UI -> Dags (red banner)" \
+  bash -c "$(declare -f airflow_sql); airflow_sql 'select count(*) from import_error' | grep -qx 0"
+check "Airflow: the last lab_smoke run succeeded (last 26 h)" "Airflow UI -> lab_smoke" \
+  bash -c "$(declare -f airflow_sql); airflow_sql \"select state = 'success' and end_date > now() - interval '26 hours' from dag_run where dag_id = 'lab_smoke' and state not in ('running', 'queued') order by start_date desc limit 1\" | grep -qx t"
+check "Airflow's scheduler may not read secrets or leave batch (negative)" "gitops/manifests/airflow/rbac.yaml" \
+  bash -c "as='--as=system:serviceaccount:airflow:airflow-scheduler'; kubectl auth can-i create pods -n batch \$as -q && ! kubectl auth can-i get secrets -n batch \$as -q && ! kubectl auth can-i create pods -n data \$as -q && ! kubectl auth can-i create pods --subresource=exec -n batch \$as -q"
 
 echo "Models"
 K="Authorization: Bearer $LITELLM_MASTER_KEY"
@@ -194,7 +212,7 @@ check "Homepage (https://home.$TS)" "kubectl -n apps get pods -l app=homepage; k
 echo "LAN exposure (negative)"
 # Phase 2 W1 step 6c: the UIs are ClusterIP; no node may answer on their old LAN ports.
 LAN_IPS=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{" "}{end}' 2>/dev/null)
-for port in 80 443 3000 3001 3100 4000 5000 8443 9100 12345; do   # 80/443: Traefik, off since Finding 17; 9100: node-exporter (k3s peers only); 3100 Loki, 12345 Alloy (ClusterIP)
+for port in 80 443 3000 3001 3100 4000 5000 8080 8443 9100 12345; do   # 80/443: Traefik, off since Finding 17; 9100: node-exporter (k3s peers only); 3100 Loki, 12345 Alloy (ClusterIP)
   check "port $port closed on every node's LAN IP ($LAN_IPS)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
     bash -c "[ -n '$LAN_IPS' ] && for ip in $LAN_IPS; do ! timeout 3 bash -c \"</dev/tcp/\$ip/$port\" 2>/dev/null || exit 1; done"
 done

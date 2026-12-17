@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [airflow.yaml, rbac.yaml]
+# airflow-dags has no hash in its name: a change reaches the running pods within about 2 minutes, without a restart.
+# New DAG file: add it here too.
+configMapGenerator:
+  - name: airflow-env
+    namespace: airflow
+    envs: [env.properties]
+  - name: airflow-dags
+    namespace: airflow
+    options: {disableNameSuffixHash: true}
+    files:
+      - .airflowignore=dags/airflowignore
+      - dags/lab_pod.py
+      - dags/lab_smoke.py

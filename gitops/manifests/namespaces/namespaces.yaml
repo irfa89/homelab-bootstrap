@@ -71,6 +71,36 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false
 ---
+# Airflow itself (doc 23 step 3).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: airflow
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+---
+# Airflow's task pods: short-lived, hard memory and CPU limits, evicted first.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: batch
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false
+---
 # Tailscale Kubernetes operator + its ProxyGroup proxies (Phase 2 W1, doc 17 steps 3-6).
 # enforce PRIVILEGED - decided 2026-12-10 (step 4, option A): the ProxyGroup proxies run Tailscale's
 # stock template, whose init container (sysctler) and main container (TUN device) are privileged.

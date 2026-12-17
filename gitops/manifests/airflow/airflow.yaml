@@ -1,0 +1,354 @@
+# Airflow 3.4 (doc 23 step 3): https://airflow.tail5d6999.ts.net, login shariq (secrets/airflow.sops.yaml, Bitwarden).
+# Three services, one database ("airflow" on the shared Postgres, in pg-backup). Each task runs as its own pod in
+# the namespace "batch" (dags/lab_pod.py). DAGs: the ConfigMap airflow-dags (kustomization.yaml).
+# Settings: env.properties (a change restarts the pods); secrets: Secret airflow-env, same names.
+# No triggerer: nothing here uses deferrable tasks, so the UI shows "Triggerer" as down. That is expected.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: airflow-logs          # task logs, shared by scheduler (writes) and api-server (shows). Disposable, no backup
+  namespace: airflow
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests: {storage: 10Gi}
+---
+# UI and API. The task runners in the scheduler pod also report here (/execution/).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-api-server
+  namespace: airflow
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: airflow-api-server}
+  template:
+    metadata:
+      labels: {app: airflow-api-server}
+    spec:
+      priorityClassName: lab-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false   # no AIRFLOW_PORT=... variables from the Service
+      nodeSelector:
+        lab/tier: main            # the log volume is on um890
+      securityContext:
+        fsGroup: 0
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      initContainers:
+        - name: wait-for-database
+          image: apache/airflow:3.4.1
+          args: [db, check-migrations, --migration-wait-timeout=300]
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: api-server
+          image: apache/airflow:3.4.1
+          args: [api-server, --proxy-headers]
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          ports:
+            - {name: http, containerPort: 8080}
+          startupProbe:
+            httpGet: {path: /api/v2/version, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/v2/version, port: http}
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /api/v2/version, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+            - {name: logs, mountPath: /opt/airflow/logs}
+      volumes:
+        - name: home                # Airflow writes its own airflow.cfg here
+          emptyDir: {sizeLimit: 256Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+        - name: logs
+          persistentVolumeClaim: {claimName: airflow-logs}
+---
+# Decides what runs when, and runs the tasks themselves (LocalExecutor: up to 4 small processes that each wait for a pod).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-scheduler
+  namespace: airflow
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: airflow-scheduler}
+  template:
+    metadata:
+      labels: {app: airflow-scheduler}
+    spec:
+      priorityClassName: lab-platform
+      serviceAccountName: airflow-scheduler
+      automountServiceAccountToken: true     # rbac.yaml: pods in batch, nothing else
+      terminationGracePeriodSeconds: 120
+      enableServiceLinks: false   # no AIRFLOW_PORT=... variables from the Service
+      nodeSelector:
+        lab/tier: main            # the log volume is on um890
+      securityContext:
+        fsGroup: 0
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      initContainers:
+        - name: migrate
+          image: apache/airflow:3.4.1
+          args: [db, migrate]
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: scheduler
+          image: apache/airflow:3.4.1
+          args: [scheduler]
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          ports:
+            - {name: health, containerPort: 8974}
+          startupProbe:
+            httpGet: {path: /health, port: health}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /health, port: health}
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 512Mi}
+            limits: {memory: 1536Mi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+            - {name: dags, mountPath: /opt/airflow/dags, readOnly: true}
+            - {name: logs, mountPath: /opt/airflow/logs}
+      volumes:
+        - name: home                # Airflow writes its own airflow.cfg here
+          emptyDir: {sizeLimit: 256Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+        - name: dags
+          configMap: {name: airflow-dags}
+        - name: logs
+          persistentVolumeClaim: {claimName: airflow-logs}
+---
+# Reads the DAG files.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: airflow-dag-processor
+  namespace: airflow
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: airflow-dag-processor}
+  template:
+    metadata:
+      labels: {app: airflow-dag-processor}
+    spec:
+      priorityClassName: lab-platform
+      automountServiceAccountToken: false
+      enableServiceLinks: false   # no AIRFLOW_PORT=... variables from the Service
+      nodeSelector:
+        lab/tier: main            # the log volume is on um890
+      securityContext:
+        fsGroup: 0
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      initContainers:
+        - name: wait-for-database
+          image: apache/airflow:3.4.1
+          args: [db, check-migrations, --migration-wait-timeout=300]
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+      containers:
+        - name: dag-processor
+          image: apache/airflow:3.4.1
+          args: [dag-processor]
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+            - {name: dags, mountPath: /opt/airflow/dags, readOnly: true}
+            - {name: logs, mountPath: /opt/airflow/logs}
+      volumes:
+        - name: home                # Airflow writes its own airflow.cfg here
+          emptyDir: {sizeLimit: 256Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+        - name: dags
+          configMap: {name: airflow-dags}
+        - name: logs
+          persistentVolumeClaim: {claimName: airflow-logs}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: airflow
+  namespace: airflow
+spec:
+  type: ClusterIP
+  selector: {app: airflow-api-server}
+  ports:
+    - {port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: airflow
+  namespace: airflow
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/tags: tag:lab-ui
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: Airflow
+    gethomepage.dev/group: Platform
+    gethomepage.dev/weight: "40"
+    gethomepage.dev/icon: airflow.png
+    gethomepage.dev/description: Scheduled jobs
+    gethomepage.dev/href: https://airflow.tail5d6999.ts.net
+    gethomepage.dev/pod-selector: app=airflow-api-server
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: airflow
+      port: {number: 8080}
+  tls:
+    - hosts: [airflow]
+---
+# The login, after every sync: makes the user once, then sets its password to the one in the Secret.
+# Log: kubectl -n airflow logs job/airflow-setup
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: airflow-setup
+  namespace: airflow
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels: {app: airflow-setup}
+    spec:
+      restartPolicy: Never
+      priorityClassName: lab-batch
+      automountServiceAccountToken: false
+      enableServiceLinks: false   # no AIRFLOW_PORT=... variables from the Service
+      nodeSelector:
+        lab/tier: main            # the log volume is on um890
+      securityContext:
+        fsGroup: 0
+        appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+      containers:
+        - name: setup
+          image: apache/airflow:3.4.1
+          command: [bash, -euo, pipefail, -c]
+          args:
+            - |
+              # The password goes in on stdin, twice, as the command asks for it: never in the process list.
+              twice() { printf '%s\n%s\n' "$ADMIN_PASSWORD" "$ADMIN_PASSWORD"; }
+              twice | airflow users create -u shariq -f Shariq -l Lab -e admin@lab.invalid -r Admin
+              twice | airflow users reset-password -u shariq
+          envFrom: [{configMapRef: {name: airflow-env}}, {secretRef: {name: airflow-env}}]
+          env:
+            - name: ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: airflow-admin, key: password}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 50000        # airflow; the image expects group 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: home, mountPath: /opt/airflow}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: home                # Airflow writes its own airflow.cfg here
+          emptyDir: {sizeLimit: 256Mi}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}

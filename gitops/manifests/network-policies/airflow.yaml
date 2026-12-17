@@ -1,0 +1,84 @@
+# NetworkPolicies for airflow (doc 23 step 3). How to read these: apps.yaml. No internet for any Airflow pod.
+---
+# Nothing in, nothing out, unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: airflow
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: airflow
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+# Every Airflow service needs the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database
+  namespace: airflow
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [airflow-api-server, airflow-scheduler, airflow-dag-processor, airflow-setup]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+      ports:
+        - {port: 5432, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-server
+  namespace: airflow
+spec:
+  podSelector: {matchLabels: {app: airflow-api-server}}
+  policyTypes: [Ingress]
+  ingress:
+    # Browser, through the Tailscale ProxyGroup
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tailscale}}
+      ports:
+        - {port: 8080, protocol: TCP}
+    # The task runners report their state
+    - from:
+        - podSelector: {matchLabels: {app: airflow-scheduler}}
+      ports:
+        - {port: 8080, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scheduler
+  namespace: airflow
+spec:
+  podSelector: {matchLabels: {app: airflow-scheduler}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: airflow-api-server}}
+      ports:
+        - {port: 8080, protocol: TCP}
+    # Kubernetes API (10.43.0.1:443 after DNAT = um890:6443): starts the task pods
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
