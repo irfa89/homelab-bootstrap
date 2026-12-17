@@ -25,7 +25,7 @@ metadata:
     gethomepage.dev/widget.type: argocd
     gethomepage.dev/widget.url: https://argocd-server.argocd.svc.cluster.local:8443
     gethomepage.dev/widget.key: "{{HOMEPAGE_VAR_ARGOCD_TOKEN}}"
-    gethomepage.dev/widget.fields: '["apps", "synced", "outOfSync", "degraded"]'
+    gethomepage.dev/widget.fields: '["synced", "outOfSync", "degraded"]'
 spec:
   ingressClassName: tailscale
   defaultBackend:
