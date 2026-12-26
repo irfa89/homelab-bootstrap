@@ -237,6 +237,10 @@ check "Kuma NOT open to the LAN (pi4:3001 closed to the Aurora)" "ansible-playbo
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/3001' 2>/dev/null"
 check "node-exporter NOT open to the LAN (pi4:9100 closed to the Aurora)" "ansible-playbook firewall.yml -K --check --diff -l pi4" \
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/9100' 2>/dev/null"
+check "PITR store (Garage on pi4) answers um890 and refuses a request without a key" "ssh pi4 sudo docker logs --tail 20 lab-garage; scripts/tf.sh tailscale plan" \
+  bash -c "[ \"\$(ssh -o BatchMode=yes -o ConnectTimeout=5 um890 curl -s -m 5 -o /dev/null -w '%{http_code}' http://$BACKUP_IP:3900/pitr)\" = 403 ]"
+check "PITR store NOT on the LAN (pi4:3900 closed)" "ssh pi4 ss -ltn" \
+  bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/3900' 2>/dev/null"
 check "Postgres backup succeeded in the last 26 h" "kubectl -n data get cronjob,job" \
   bash -c "kubectl -n data get cronjob pg-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
 check "lake backup succeeded in the last 26 h" "kubectl -n lakehouse get cronjob,job" \

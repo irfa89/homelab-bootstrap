@@ -66,3 +66,6 @@
 
 - name: node-exporter (Docker, outside k3s; needs Docker from kuma.yml)
   ansible.builtin.import_tasks: node_exporter.yml
+
+- name: Garage for PITR (Docker, outside k3s; needs Docker from kuma.yml)
+  ansible.builtin.import_tasks: garage.yml

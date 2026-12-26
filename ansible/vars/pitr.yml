@@ -1,0 +1,7 @@
+# Garage for PITR on pi4 (project doc 28). The lookup runs on the Aurora.
+pitr_port: 3900
+pitr_bucket: pitr
+pitr_max_size: 107374182400          # 100 GiB: PITR may never fill the disk that the nightly backups need
+# RPC secret, admin token and the one S3 key. Not here: the encryption key, which pi4 must never have.
+pitr_secret: >-
+  {{ (lookup('community.sops.sops', playbook_dir ~ '/../secrets/hosts/pitr.sops.yaml') | from_yaml).stringData }}

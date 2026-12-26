@@ -1,0 +1,101 @@
+# Garage in Docker on the appliance (pi4): the S3 store for Postgres PITR (project doc 28, step B).
+# Docker itself (and its daemon.json without iptables rules) comes from kuma.yml, which runs first.
+- name: Garage — group
+  ansible.builtin.group:
+    name: lab-garage
+    gid: "{{ appliance_garage_uid }}"
+
+- name: Garage — user without a login
+  ansible.builtin.user:
+    name: lab-garage
+    uid: "{{ appliance_garage_uid }}"
+    group: lab-garage
+    home: /nonexistent
+    create_home: false
+    shell: /usr/sbin/nologin
+    password: "!"
+
+# main.yml has already checked that the backup disk is mounted.
+- name: Garage — data directory on the backup disk
+  ansible.builtin.file:
+    path: "{{ appliance_garage_data }}"
+    state: directory
+    owner: "{{ appliance_garage_uid }}"
+    group: "{{ appliance_garage_uid }}"
+    mode: "0700"
+
+- name: Garage — settings directory
+  ansible.builtin.file:
+    path: "{{ appliance_garage_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Garage — secrets
+  ansible.builtin.copy:
+    content: |
+      GARAGE_RPC_SECRET={{ pitr_secret['rpc-secret'] }}
+      GARAGE_ADMIN_TOKEN={{ pitr_secret['admin-token'] }}
+    dest: "{{ appliance_garage_dir }}/garage.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+
+- name: Garage — settings
+  ansible.builtin.template:
+    src: garage.toml.j2
+    dest: "{{ appliance_garage_dir }}/garage.toml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Garage — compose file
+  ansible.builtin.template:
+    src: garage-compose.yaml.j2
+    dest: "{{ appliance_garage_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+# The mount is "nofail", so nothing makes Docker wait for it. Wants, not Requires: without the disk Kuma must still run.
+- name: Garage — at boot, Docker waits for the backup disk
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Garage — Docker drop-in
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (roles/appliance): Garage's data is on the backup disk.
+      [Unit]
+      Wants={{ appliance_garage_mount_unit }}
+      After={{ appliance_garage_mount_unit }}
+    dest: /etc/systemd/system/docker.service.d/10-lab-backup-disk.conf
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    appliance_garage_mount_unit: "{{ backup_mount | regex_replace('^/', '') | replace('/', '-') }}.mount"
+  notify: Reload systemd
+
+# "up -d" only (re)creates the container when the compose file, the settings, the secrets or the image changed.
+- name: Garage — running
+  ansible.builtin.command: docker compose -f {{ appliance_garage_dir }}/compose.yaml up -d --wait --wait-timeout 180
+  register: appliance_garage_up
+  changed_when: appliance_garage_up.stderr is search('Creat|Recreat|Start')
+  when: not ansible_check_mode
+
+- name: Garage — bucket, key and checks
+  when: not ansible_check_mode
+  block:
+    - name: Garage — bucket and key
+      ansible.builtin.import_tasks: garage_bucket.yml
+
+    - name: Garage — checks
+      ansible.builtin.import_tasks: garage_verify.yml

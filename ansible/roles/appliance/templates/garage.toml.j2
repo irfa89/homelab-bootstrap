@@ -1,0 +1,22 @@
+# {{ ansible_managed }} — roles/appliance (Garage for PITR, project doc 28).
+# rpc_secret and admin_token come from the environment (garage.env).
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+replication_factor = 1
+
+# There is no UPS: write to disk before answering "saved".
+metadata_fsync = true
+data_fsync = true
+metadata_auto_snapshot_interval = "24h"
+
+rpc_bind_addr = "127.0.0.1:3901"
+rpc_public_addr = "127.0.0.1:3901"
+
+# Only the Tailscale address. The traffic is encrypted by Tailscale, the files by our own key.
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "{{ backup_address }}:{{ pitr_port }}"
+
+[admin]
+api_bind_addr = "127.0.0.1:{{ appliance_garage_admin_port }}"

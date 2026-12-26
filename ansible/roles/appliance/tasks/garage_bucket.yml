@@ -1,0 +1,67 @@
+# One bucket with a size limit, one key that may read and write it. Through the admin API on pi4's localhost.
+# no_log hides the token and the key; the answers hold the key too.
+- name: Garage — read the bucket
+  ansible.builtin.uri:
+    url: "{{ appliance_garage_admin }}/v2/GetBucketInfo?globalAlias={{ pitr_bucket }}"
+    headers: "{{ appliance_garage_auth }}"
+    status_code: [200, 404]
+  register: appliance_garage_bucket
+  no_log: true
+
+- name: Garage — make the bucket
+  ansible.builtin.uri:
+    url: "{{ appliance_garage_admin }}/v2/CreateBucket"
+    method: POST
+    headers: "{{ appliance_garage_auth }}"
+    body_format: json
+    body: {globalAlias: "{{ pitr_bucket }}"}
+  register: appliance_garage_new_bucket
+  changed_when: true
+  no_log: true
+  when: appliance_garage_bucket.status == 404
+
+- name: Garage — read the key
+  ansible.builtin.uri:
+    url: "{{ appliance_garage_admin }}/v2/GetKeyInfo?id={{ pitr_secret['key-id'] }}"
+    headers: "{{ appliance_garage_auth }}"
+    status_code: [200, 404]
+  register: appliance_garage_key
+  no_log: true
+
+- name: Garage — add the key
+  ansible.builtin.uri:
+    url: "{{ appliance_garage_admin }}/v2/ImportKey"
+    method: POST
+    headers: "{{ appliance_garage_auth }}"
+    body_format: json
+    body:
+      name: pg-pitr
+      accessKeyId: "{{ pitr_secret['key-id'] }}"
+      secretAccessKey: "{{ pitr_secret['key-secret'] }}"
+  changed_when: true
+  no_log: true
+  when: appliance_garage_key.status == 404
+
+- name: Garage — size limit
+  ansible.builtin.uri:
+    url: "{{ appliance_garage_admin }}/v2/UpdateBucket?id={{ appliance_garage_bucket_id }}"
+    method: POST
+    headers: "{{ appliance_garage_auth }}"
+    body_format: json
+    # As text: a number must stay a number, in every Ansible version.
+    body: "{{ {'quotas': {'maxSize': pitr_max_size | int, 'maxObjects': none}} | to_json }}"
+  changed_when: (appliance_garage_bucket.json.quotas.maxSize | default(0, true) | int) != (pitr_max_size | int)
+  no_log: true
+
+- name: Garage — the key may read and write, not own
+  ansible.builtin.uri:
+    url: "{{ appliance_garage_admin }}/v2/AllowBucketKey"
+    method: POST
+    headers: "{{ appliance_garage_auth }}"
+    body_format: json
+    body:
+      bucketId: "{{ appliance_garage_bucket_id }}"
+      accessKeyId: "{{ pitr_secret['key-id'] }}"
+      permissions: {read: true, write: true, owner: false}
+  changed_when: false
+  no_log: true

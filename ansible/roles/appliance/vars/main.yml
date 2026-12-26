@@ -1,0 +1,3 @@
+appliance_garage_admin: http://127.0.0.1:{{ appliance_garage_admin_port }}
+appliance_garage_auth: {Authorization: "Bearer {{ pitr_secret['admin-token'] }}"}
+appliance_garage_bucket_id: "{{ (appliance_garage_bucket if appliance_garage_bucket.status == 200 else appliance_garage_new_bucket).json.id }}"

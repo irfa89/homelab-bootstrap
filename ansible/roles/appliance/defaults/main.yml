@@ -12,3 +12,12 @@ appliance_node_exporter_image: quay.io/prometheus/node-exporter:v1.13.1
 appliance_node_exporter_dir: /etc/lab-node-exporter
 appliance_node_exporter_port: 9100
 appliance_node_exporter_memory: 64m
+
+# Garage: S3 store for Postgres PITR (project doc 28). Same version as the lake's Garage on um890, but another
+# machine and another disk. S3 only on the Tailscale address; everything else only on localhost.
+appliance_garage_image: dxflrs/garage:v2.6.0
+appliance_garage_dir: /etc/lab-garage                   # compose file, settings, secrets
+appliance_garage_data: "{{ backup_mount }}/garage-pitr"
+appliance_garage_uid: 3900
+appliance_garage_admin_port: 3903
+appliance_garage_memory: 512m

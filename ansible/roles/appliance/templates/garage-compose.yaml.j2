@@ -1,0 +1,33 @@
+# {{ ansible_managed }} — roles/appliance (Garage for PITR, project doc 28).
+# Host network: Docker sets no iptables rules here, and Garage itself listens only on the Tailscale address.
+# At boot that address can come up late: Garage then stops, and "restart" tries again until it is there.
+name: lab-garage
+services:
+  garage:
+    image: {{ appliance_garage_image }}
+    container_name: lab-garage
+    command: [/garage, server, --single-node]
+    network_mode: host
+    restart: unless-stopped
+    user: "{{ appliance_garage_uid }}:{{ appliance_garage_uid }}"
+    env_file: [garage.env]
+    volumes:
+      - {{ appliance_garage_dir }}/garage.toml:/etc/garage.toml:ro
+      # Never make this folder: if the backup disk is missing, Garage must not start on the root disk.
+      - type: bind
+        source: {{ appliance_garage_data }}
+        target: /var/lib/garage
+        bind: {create_host_path: false}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: {{ appliance_garage_memory }}
+    healthcheck:
+      test: [CMD, /garage, status]
+      interval: 60s
+      timeout: 10s
+      start_period: 60s
+      start_interval: 2s
+    labels:
+      # New settings, new container.
+      lab.settings: "{{ lookup('ansible.builtin.template', 'garage.toml.j2') | hash('sha256') }}"

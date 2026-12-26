@@ -1,0 +1,47 @@
+# From the Aurora, over Tailscale. um890 reaching it needs the Tailscale rule: checked in scripts/check-lab.sh.
+- name: Garage — refuses a request without a key
+  ansible.builtin.uri:
+    url: http://{{ backup_address }}:{{ pitr_port }}/{{ pitr_bucket }}
+    status_code: 403
+  delegate_to: localhost
+  become: false
+  register: appliance_garage_anonymous
+  retries: 6
+  delay: 5
+  until: appliance_garage_anonymous is succeeded
+
+# The key goes in through stdin, so it is not in ps.
+- name: Garage — the key can write, read and delete
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      key=$(cat)
+      url=http://{{ backup_address }}:{{ pitr_port }}/{{ pitr_bucket }}/lab-check
+      s3() { curl -sS --fail --max-time 20 --aws-sigv4 aws:amz:garage:s3 -K <(printf '%s\n' "$key") "$@"; }
+      want=$(date +%s)-$RANDOM
+      s3 -X PUT --data-binary "$want" "$url" >/dev/null
+      got=$(s3 "$url")
+      s3 -X DELETE "$url" >/dev/null
+      [[ $got == "$want" ]]
+    executable: /bin/bash
+    stdin: user = "{{ pitr_secret['key-id'] }}:{{ pitr_secret['key-secret'] }}"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+  no_log: true
+
+# Negative: of Garage's ports, only S3 may be open outside localhost, and only on the Tailscale address.
+- name: Garage — read the open ports
+  ansible.builtin.command: ss -Hltn sport ge :3900 and sport le :3909
+  register: appliance_garage_ports
+  changed_when: false
+
+- name: Garage — S3 only on the Tailscale address, everything else only on localhost
+  ansible.builtin.assert:
+    that: appliance_garage_open == [backup_address ~ ':' ~ pitr_port]
+    fail_msg: "Open outside localhost: {{ appliance_garage_open }}"
+    quiet: true
+  vars:
+    appliance_garage_open: >-
+      {{ appliance_garage_ports.stdout_lines | map('split') | map(attribute=3)
+         | reject('match', '127\.0\.0\.1:') | list }}

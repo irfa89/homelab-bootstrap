@@ -11,3 +11,7 @@
     state: restarted
   when: not ansible_check_mode
   failed_when: false   # first run: the handler fires before the package exists; the install starts it with the file in place
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
