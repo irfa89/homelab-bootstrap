@@ -32,7 +32,7 @@ spec:
           env:
             # "false" only for a version change: LiteLLM then updates its database tables at the start.
             - name: DISABLE_SCHEMA_UPDATE
-              value: "false"
+              value: "true"
           ports:
             - containerPort: 4000
           readinessProbe:
