@@ -17,8 +17,8 @@ the age key that opens them is on the Aurora and in Bitwarden, never in Git or t
 | MLflow | https://mlflow.tail5d6999.ts.net | Traces of every AI call, experiments |
 | Airflow | https://airflow.tail5d6999.ts.net | Runs everything scheduled; each task is a short-lived pod in `batch`. Login: shariq, password in Bitwarden / `secrets/airflow.sops.yaml` |
 | Lakehouse | no UI: `scripts/lake.sh` on the Aurora; small gold tables in the Postgres database `lake_gold` | History of the lab beyond Prometheus' 7 days: Iceberg tables (Garage + Lakekeeper), filled every night at 01:00 by the DAG `lake_nightly` (code: `lakehouse/jobs/`) |
-| Uptime Kuma | https://kuma.tail5d6999.ts.net | Status of every service and backup (13 monitors, incl. `prometheus-watchdog`); checked each morning, no notifications (Docker on pi4, outside k3s) |
-| Grafana | https://grafana.tail5d6999.ts.net | Dashboards for all three machines and every pod, logs (Explore → Loki), the 7 lab alert rules. Login: admin, password in Bitwarden / `secrets/grafana.sops.yaml` |
+| Uptime Kuma | https://kuma.tail5d6999.ts.net | Status of every service and backup (17 monitors, incl. `prometheus-watchdog`); checked each morning, no notifications (Docker on pi4, outside k3s) |
+| Grafana | https://grafana.tail5d6999.ts.net | Dashboards for all three machines and every pod, logs (Explore → Loki), the 9 lab alert rules. Login: admin, password in Bitwarden / `secrets/grafana.sops.yaml` |
 | Prometheus + Alertmanager | no UI on the network: `kubectl -n observability port-forward svc/kps-prometheus 9090:9090` | Metrics, 7 days. Alertmanager notifies no one; it only sends the Watchdog to Kuma every minute |
 | Loki + Alloy | through Grafana (`loki.observability.svc.cluster.local:3100`) | Pod logs, k3s/ssh/backup journal and Kubernetes events from both nodes, 7 days |
 | ~~rag-starter~~ | parked 2026-12-07 | Demo app; code in `apps/rag-starter/`, manifests in `gitops/optional/` |
@@ -33,9 +33,10 @@ gitops/manifests/   the Kubernetes files for each service (observability/: Grafa
 ansible/            the machines themselves: base, firewall, tailscale, k3s, appliance (pi4), patch.yml
 terraform/          tailnet policy + this repo's settings (run only through scripts/tf.sh)
 secrets/            encrypted Kubernetes Secrets, loaded by hand (Argo CD does not read this folder)
-scripts/            apply-secrets.sh (secrets/ -> cluster), check-lab.sh (is it all working? 54 checks),
-                    restore-test.sh, new-*-secret.sh (make secrets without printing them)
+scripts/            apply-secrets.sh (secrets/ -> cluster), check-lab.sh (is it all working? 89 checks),
+                    restore-test.sh, new-*-secret*.sh (make secrets without printing them)
 apps/rag-starter/   the starter app (code, tests, Dockerfile) — parked; runs locally only
+pitr/               rehearsal of the Postgres restore to a chosen minute; how to make a full copy by hand
 lakehouse/          the nightly jobs (jobs/, image ghcr.io/irfa89/lake-jobs), query tools (tools/), restore drill (drill/)
 .github/workflows/  lake-jobs (tests, builds and pushes that image), rag-starter build (manual only while parked)
 ```
@@ -187,10 +188,15 @@ of silence (no notifications — check Kuma each morning). The runs also show in
 else), both made once by `scripts/new-backup-secrets.sh`. Don't change a restic password there by hand: the
 old backups would no longer open.
 
+Besides that, Postgres sends every change to its own Garage on pi4 (`/srv/backups/garage-pitr`, encrypted, Tailscale only)
+about every 5 minutes, plus a full copy at 10:00 UTC. That allows a restore to any minute of the last 14 days
+(`gitops/manifests/postgres/pitr.yaml`, `pitr/README.md`). It doesn't replace the nightly dump.
+
+- Test a restore to a chosen minute: `./scripts/pitr-test.sh`
 - Test a restore: `./scripts/restore-test.sh`; the lakehouse: `./scripts/lake-drill.sh restore`
 - Once a month, remove old backups (keeps 7 daily, 4 weekly, 6 monthly) and verify the rest:
   `ansible-playbook prune_backups.yml -K --check`, then without `--check`.
 
 Not backed up: MLflow artifacts (empty so far), Valkey, Prometheus and Loki data (7 days, disposable), and
 Qdrant/Neo4j (parked). Grafana keeps nothing: it is rebuilt from this repo. The Aurora keeps a daily second
-copy of every backup (`scripts/aurora-backup-copy.sh`).
+copy of every nightly backup (`scripts/aurora-backup-copy.sh`); the PITR store has no second copy.

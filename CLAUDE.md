@@ -55,7 +55,8 @@ configures the machines. This repo is **public**.
 ## kubectl and Uptime Kuma
 
 kubectl talks to `https://um890:6443` over Tailscale. UIs (laptop + Aurora only, `tag:lab-ui:443`):
-`https://{kuma,mlflow,litellm,argocd}.tail5d6999.ts.net`. No UI is served on the LAN: Traefik (80/443) is the only LoadBalancer left.
+`https://{kuma,mlflow,litellm,argocd,grafana,airflow,home}.tail5d6999.ts.net`. Nothing is served on the LAN: Traefik is off and there is no
+LoadBalancer Service.
 
 kubectl is pinned to `K8S_VERSION` in `~/code/lab/aurora-setup.sh`, which must equal the k3s
 version on um890. Bump both together; don't install kubectl from snap or apt.
@@ -77,6 +78,9 @@ version on um890. Bump both together; don't install kubectl from snap or apt.
 
 - No real app or data until the backups run nightly and `scripts/restore-test.sh` has passed.
 - The REST server on pi4 stays append-only. Only `ansible/prune_backups.yml` removes backups, and the user runs it.
+- PITR: never create the secrets in `secrets/pitr.sops.yaml` again; a new `SSE_KEY` makes the existing files unreadable. That key
+  must never reach pi4. A Postgres rebuilt from the archive writes to a new folder (`serverName`), never to the old one.
+- Adding or removing `plugins` in `gitops/manifests/postgres/postgres.yaml` restarts Postgres.
 
 ## Pods
 
