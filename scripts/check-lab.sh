@@ -196,8 +196,8 @@ for job in pods journal; do
 done
 # Rules + Watchdog (doc 19 step 5). prom_query <PromQL>: instant query through the API server's service proxy.
 prom_query() { kubectl get --raw "/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
-check "Prometheus: the 7 lab rules are loaded" "kubectl -n observability get prometheusrule lab" \
-  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/rules' | jq -e '[.data.groups[] | select(.name == \"lab\") | .rules[]] | length == 7'"
+check "Prometheus: the 8 lab rules are loaded" "kubectl -n observability get prometheusrule lab" \
+  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/rules' | jq -e '[.data.groups[] | select(.name == \"lab\") | .rules[]] | length == 8'"
 check "Prometheus: nothing firing except the Watchdog" "Grafana -> Alerting -> Alert rules (or the Prometheus /alerts page)" \
   bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/alerts' | jq -e '[.data.alerts[] | select(.state == \"firing\") | .labels.alertname] | unique == [\"Watchdog\"]'"
 check "Alertmanager delivered the Watchdog to Kuma (last 10 min, no failures)" "kubectl -n observability logs alertmanager-kps-alertmanager-0 -c alertmanager --tail=30" \

@@ -27,7 +27,7 @@ spec:
         - {port: 53, protocol: TCP}
 ---
 # Egress to the API is vital: CNPG's instance manager inside the pod reads the Cluster from it.
-# PITR will add egress to the S3 store on pi4. kubectl port-forward (Terraform, dev) needs no rule.
+# The way to the PITR store on pi4 is in postgres-pitr below. kubectl port-forward (Terraform, dev) needs no rule.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -84,8 +84,52 @@ spec:
       ports:
         - {port: 8000, protocol: TCP}
         - {port: 5432, protocol: TCP}
+    # Metrics
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: observability}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
+      ports:
+        - {port: 9187, protocol: TCP}
   egress:
     # Kubernetes API (10.43.0.1:443 after DNAT = um890:6443)
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
+---
+# Both the live Postgres and a restored copy may reach Garage on pi4 (Tailscale IP).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-pitr
+  namespace: data
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: cnpg.io/cluster, operator: In, values: [pg, pg-restore]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 100.104.110.45/32}
+      ports:
+        - {port: 3900, protocol: TCP}
+---
+# The restored copy: only its operator reaches it, and it reaches only the Kubernetes API (and Garage, above).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pg-restore
+  namespace: data
+spec:
+  podSelector: {matchLabels: {cnpg.io/cluster: pg-restore}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+      ports:
+        - {port: 8000, protocol: TCP}
+        - {port: 5432, protocol: TCP}
+  egress:
     - to:
         - ipBlock: {cidr: 192.168.68.201/32}
       ports:

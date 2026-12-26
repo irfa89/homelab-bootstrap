@@ -1,0 +1,17 @@
+# Postgres' own metrics (CloudNativePG serves them on port 9187 of the pod), for the PITR rules in lab-rules.yaml.
+# Only the live cluster pg, not a pg-restore. Prometheus' way in: manifests/network-policies (data, observability).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: postgres
+  namespace: observability
+spec:
+  namespaceSelector:
+    matchNames: [data]
+  selector:
+    matchLabels:
+      cnpg.io/cluster: pg
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s

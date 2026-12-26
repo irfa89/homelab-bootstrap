@@ -105,6 +105,12 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: argocd-application-controller}}
       ports:
         - {port: 8082, protocol: TCP}
+    # Postgres metrics, rule WALArchivingFailing
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+          podSelector: {matchLabels: {cnpg.io/cluster: pg}}
+      ports:
+        - {port: 9187, protocol: TCP}
     # CoreDNS metrics
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}

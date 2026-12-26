@@ -165,7 +165,6 @@ ok "plugin chart $(awk '$1 == "version:" {print $2}' pitr/drill/plugin.yaml) run
 say "4. Switch PITR on (in the lab: the one restart)"
 jq -n --arg id "$KEY_ID" --arg s "$KEY_SECRET" --arg e "$SSE_KEY" '{apiVersion: "v1", kind: "Secret", metadata: {name: "pg-pitr", namespace: "data"},
   stringData: {ACCESS_KEY_ID: $id, SECRET_ACCESS_KEY: $s, REGION: "garage", SSE_KEY: $e}}' | k apply -f - >/dev/null
-here pitr/policies.yaml | k apply -f - >/dev/null
 here pitr/store.yaml > "$tmp/store.yaml"
 # The store first, the schedule (with its immediate first copy) once changes arrive.
 awk '/^---$/ {exit} {print}' "$tmp/store.yaml" | k apply -f - >/dev/null

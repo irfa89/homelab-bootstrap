@@ -4,8 +4,8 @@
 # prometheus-watchdog every minute - if Prometheus or Alertmanager stops, that monitor goes red.
 #
 # Not here (doc 19 §6): PVCFilling - kubelet reports no volume stats for local-path (hostPath) volumes;
-# the PVCs sit on um890's root disk, which DiskFilling watches. WALArchivingFailing comes with PITR,
-# AuroraGPUHot with the Phase 4 GPU exporter.
+# the PVCs sit on um890's root disk, which DiskFilling watches. AuroraGPUHot comes with the
+# Phase 4 GPU exporter.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -69,3 +69,13 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: "Argo CD app {{ $labels.name }} is {{ $labels.health_status }} (sync {{ $labels.sync_status }})"
+
+        # PITR (project doc 28): files with changes that wait on um890 instead of reaching Garage on pi4.
+        - alert: WALArchivingFailing
+          expr: |
+            max(cnpg_collector_pg_wal_archive_status{value="ready"}) > 3
+              or absent(cnpg_collector_pg_wal_archive_status{value="ready"})
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "Postgres changes don't reach pi4 (more than 3 files waiting), or Postgres gives no metrics"
