@@ -24,14 +24,15 @@ spec:
         lab/tier: main
       containers:
         - name: litellm
-          image: ghcr.io/berriai/litellm:v1.110.2
+          image: ghcr.io/berriai/litellm:v1.115.1@sha256:77a5829661ef3bcf03ba661ce9e59668ceaab6e1d1dc6dc52b14811209c43110
           args: ["--config", "/app/config.yaml", "--port", "4000"]
           envFrom:
             - secretRef:
                 name: litellm-env
           env:
+            # "false" only for a version change: LiteLLM then updates its database tables at the start.
             - name: DISABLE_SCHEMA_UPDATE
-              value: "true"
+              value: "false"
           ports:
             - containerPort: 4000
           readinessProbe:
