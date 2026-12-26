@@ -1,0 +1,44 @@
+# The Barman Cloud plugin for CloudNativePG: sends Postgres' changes and full copies to Garage on pi4 (PITR, project
+# doc 28, step C). Installing it changes nothing for Postgres until postgres.yaml names the plugin (step D).
+# The release name must stay cnpg-barman: scripts/check-lab.sh and the rehearsal (pitr/) use the same names.
+#
+# Certificates between the operator and the plugin: our own (secrets/pitr.sops.yaml, valid until Dec 2036), so no
+# cert-manager. The plugin may read Secrets in the whole cluster, like the operator: its chart has no narrower setting.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cnpg-barman
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: plugin-barman-cloud
+    targetRevision: 0.9.0            # plugin 0.16.0; needs operator 1.30 or newer (the lab runs 1.30.2)
+    helm:
+      releaseName: cnpg-barman
+      valuesObject:
+        certificate:
+          createClientCertificate: false
+          createServerCertificate: false
+          createIssuer: false
+        priorityClassName: lab-platform
+        nodeSelector:
+          lab/tier: main
+        podSecurityContext:
+          appArmorProfile: {type: Localhost, localhostProfile: lab-container}   # Ansible role apparmor_lab
+        resources:
+          requests: {memory: 64Mi}   # 31 MiB in the rehearsal
+          limits: {memory: 256Mi}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

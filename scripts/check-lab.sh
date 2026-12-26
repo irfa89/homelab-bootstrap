@@ -117,6 +117,8 @@ check "Postgres pod reaches the Kubernetes API (CNPG needs it)" "kubectl -n data
   kubectl -n data exec pg-1 -c postgres -- timeout 5 bash -c '</dev/tcp/$KUBERNETES_SERVICE_HOST/$KUBERNETES_SERVICE_PORT'
 check "Postgres + pgvector" "kubectl -n data get cluster pg" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -d app -tAc \"select extversion from pg_extension where extname='vector'\" | grep -q ."
+check "Postgres backup plugin (PITR) runs" "kubectl -n cnpg-system get deploy,pods" \
+  kubectl -n cnpg-system wait --for=condition=Available deploy/cnpg-barman-plugin-barman-cloud --timeout=5s
 check "Postgres databases litellm, mlflow, lakekeeper, airflow, lake_gold" "kubectl -n data get database" \
   bash -c "kubectl -n data exec pg-1 -c postgres -- psql -U postgres -tAc \"select count(*) from pg_database where datname in ('litellm','mlflow','lakekeeper','airflow','lake_gold')\" | grep -q 5"
 check "Postgres NOT on the LAN ($HOST:5432 closed)" "kubectl get svc -A --field-selector spec.type=LoadBalancer" \
