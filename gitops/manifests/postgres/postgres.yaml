@@ -37,6 +37,15 @@ spec:
   postgresql:
     parameters:
       shared_buffers: 512MB
+  # PITR (project doc 28): every change goes to Garage on pi4, see pitr.yaml. Adding or removing this restarts Postgres.
+  # serverName is the folder in the store. A Postgres rebuilt from pg-2026 must write to a new one (pg-2027).
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      enabled: true
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: pitr
+        serverName: pg-2026
   bootstrap:
     initdb:
       database: app

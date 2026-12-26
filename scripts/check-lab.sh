@@ -196,8 +196,8 @@ for job in pods journal; do
 done
 # Rules + Watchdog (doc 19 step 5). prom_query <PromQL>: instant query through the API server's service proxy.
 prom_query() { kubectl get --raw "/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/query?query=$(jq -rn --arg q "$1" '$q|@uri')"; }
-check "Prometheus: the 8 lab rules are loaded" "kubectl -n observability get prometheusrule lab" \
-  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/rules' | jq -e '[.data.groups[] | select(.name == \"lab\") | .rules[]] | length == 8'"
+check "Prometheus: the 9 lab rules are loaded" "kubectl -n observability get prometheusrule lab" \
+  bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/rules' | jq -e '[.data.groups[] | select(.name == \"lab\") | .rules[]] | length == 9'"
 check "Prometheus: nothing firing except the Watchdog" "Grafana -> Alerting -> Alert rules (or the Prometheus /alerts page)" \
   bash -c "kubectl get --raw '/api/v1/namespaces/observability/services/kps-prometheus:9090/proxy/api/v1/alerts' | jq -e '[.data.alerts[] | select(.state == \"firing\") | .labels.alertname] | unique == [\"Watchdog\"]'"
 check "Alertmanager delivered the Watchdog to Kuma (last 10 min, no failures)" "kubectl -n observability logs alertmanager-kps-alertmanager-0 -c alertmanager --tail=30" \
@@ -245,6 +245,11 @@ check "PITR store NOT on the LAN (pi4:3900 closed)" "ssh pi4 ss -ltn" \
   bash -c "[ -n '$PI4_LAN' ] && ! timeout 3 bash -c '</dev/tcp/$PI4_LAN/3900' 2>/dev/null"
 check "Postgres backup succeeded in the last 26 h" "kubectl -n data get cronjob,job" \
   bash -c "kubectl -n data get cronjob pg-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
+# PITR (doc 28). Airflow writes to Postgres all the time, so a change file leaves every 5 minutes.
+check "PITR: changes reach pi4 (last 15 min, at most 3 files waiting)" "kubectl -n data logs pg-1 -c plugin-barman-cloud --tail=20" \
+  bash -c "kubectl -n data get cluster.postgresql.cnpg.io pg -o json | jq -e 'any(.spec.plugins[]?; .isWALArchiver) and any(.status.conditions[]?; .type == \"ContinuousArchiving\" and .status == \"True\")' && kubectl -n data exec pg-1 -c postgres -- psql -U postgres -XtAc \"select last_archived_time > now() - interval '15 minutes' and (select count(*) from pg_ls_archive_statusdir() where name like '%.ready') <= 3 from pg_stat_archiver\" | grep -qx t"
+check "PITR: full copy finished in the last 26 h" "kubectl -n data get backups.postgresql.cnpg.io" \
+  bash -c "kubectl -n data get backups.postgresql.cnpg.io -o json | jq -e 'any(.items[]; .spec.cluster.name == \"pg\" and .spec.method == \"plugin\" and .status.phase == \"completed\" and (now - (.status.stoppedAt | fromdateiso8601) < 93600))'"
 check "lake backup succeeded in the last 26 h" "kubectl -n lakehouse get cronjob,job" \
   bash -c "kubectl -n lakehouse get cronjob lake-backup -o json | jq -e 'now - (.status.lastSuccessfulTime | fromdateiso8601) < 93600'"
 for job in um890:k3s pi4:kuma; do

@@ -5,6 +5,9 @@ kind: ObjectStore
 metadata:
   name: pitr
   namespace: data
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"      # before the Cluster that names it
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   retentionPolicy: 14d
   configuration:
@@ -32,14 +35,17 @@ spec:
       limits: {memory: 512Mi}
 ---
 # Full copy every night at 10:00 UTC = 05:00 in winter, 06:00 in summer. Six fields: the first one is seconds.
+# The very first copy, or one right now: pitr/README.md.
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
   name: pg-pitr
   namespace: data
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   schedule: "0 0 10 * * *"
-  immediate: true
+  immediate: false      # true could start a copy before Postgres is back with the plugin; a failed one isn't retried
   backupOwnerReference: self
   cluster: {name: pg}
   method: plugin

@@ -5,7 +5,7 @@
 #   KEEP=1 scripts/pitr-drill.sh     leave it running afterwards, to look around
 #   scripts/pitr-drill.sh clean      remove what KEEP=1 left
 # It uses the lab's own files: the Postgres manifest, guardrails, NetworkPolicies and chart versions from gitops/,
-# and the new ones from pitr/. Not covered: AppArmor, pi4's ARM processor, Tailscale. Exits 1 if a check fails.
+# and Garage's settings from pitr/. Not covered: AppArmor, pi4's ARM processor, Tailscale. Exits 1 if a check fails.
 set -euo pipefail
 umask 077
 die()  { echo "FAIL  $*" >&2; exit 1; }
@@ -25,7 +25,7 @@ docker info >/dev/null 2>&1 || die "Docker isn't running, or you may not use it"
 n=$(cat /proc/sys/fs/inotify/max_user_instances)
 (( n >= 512 )) || echo "NOTE  fs.inotify.max_user_instances is $n; if pods fail with 'too many open files': sudo sysctl fs.inotify.max_user_instances=1024"
 
-# Versions: what the lab runs (gitops/) or will run (pitr/).
+# Versions: what the lab runs (gitops/).
 K3S_IMAGE=rancher/k3s:v1.37.2-k3s1
 GARAGE_IMAGE=$(awk '$1 == "image:" && index($2, "garage") {print $2; exit}' gitops/manifests/garage/garage.yaml)
 OPERATOR=$(awk '$1 == "targetRevision:" {print $2; exit}' gitops/apps/cnpg-operator.yaml)
@@ -127,9 +127,9 @@ running() { # running <chart name>: its deployment is up
 wait_for 600 "the operator" running cloudnative-pg
 ok "operator chart $OPERATOR"
 here gitops/manifests/network-policies/data.yaml | k apply -f - >/dev/null
-# The real manifest. Only the AppArmor profile goes: Docker on the Aurora doesn't have it.
+# The real manifest, without the AppArmor profile (Docker on the Aurora doesn't have it) and without PITR (step 4 adds it).
 k create --dry-run=client -o json -f - < gitops/manifests/postgres/postgres.yaml \
-  | jq -s '[.[] | if .kind == "List" then .items[] else . end | del(.spec.podSecurityContext.appArmorProfile)]' > "$tmp/postgres.json"
+  | jq -s '[.[] | if .kind == "List" then .items[] else . end | del(.spec.podSecurityContext.appArmorProfile, .spec.plugins)]' > "$tmp/postgres.json"
 jq -e 'any(.[]; .kind == "Cluster" and .metadata.name == "pg")' "$tmp/postgres.json" >/dev/null || die "no Cluster pg in postgres.yaml"
 jq '.[] | select(.kind == "Cluster" and .metadata.name == "pg")' "$tmp/postgres.json" > "$tmp/cluster.json"
 jq -r '(.spec.bootstrap.initdb | "\(.secret.name) \(.owner)"), (.spec.managed.roles[] | select(.passwordSecret) | "\(.passwordSecret.name) \(.name)")' "$tmp/cluster.json" \
@@ -165,7 +165,7 @@ ok "plugin chart $(awk '$1 == "version:" {print $2}' pitr/drill/plugin.yaml) run
 say "4. Switch PITR on (in the lab: the one restart)"
 jq -n --arg id "$KEY_ID" --arg s "$KEY_SECRET" --arg e "$SSE_KEY" '{apiVersion: "v1", kind: "Secret", metadata: {name: "pg-pitr", namespace: "data"},
   stringData: {ACCESS_KEY_ID: $id, SECRET_ACCESS_KEY: $s, REGION: "garage", SSE_KEY: $e}}' | k apply -f - >/dev/null
-here pitr/store.yaml > "$tmp/store.yaml"
+here gitops/manifests/postgres/pitr.yaml | sed 's/^  immediate: false/  immediate: true/' > "$tmp/store.yaml"
 # The store first, the schedule (with its immediate first copy) once changes arrive.
 awk '/^---$/ {exit} {print}' "$tmp/store.yaml" | k apply -f - >/dev/null
 awk 'go {print} /^---$/ {go = 1}' "$tmp/store.yaml" > "$tmp/schedule.yaml"

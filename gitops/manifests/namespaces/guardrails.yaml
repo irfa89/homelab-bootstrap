@@ -150,7 +150,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: quota
-  namespace: data            # Postgres 1Gi + Valkey 64Mi; pg-backup 128Mi at night
+  namespace: data            # Postgres 1Gi + PITR helper 128Mi + Valkey 64Mi; pg-backup 128Mi at night; pg-restore 1152Mi during a restore
 spec:
   hard:
     requests.memory: 3Gi

@@ -79,3 +79,13 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: "Postgres changes don't reach pi4 (more than 3 files waiting), or Postgres gives no metrics"
+
+        # The plugin sometimes misses the time of a new full copy and corrects it within 30 min, hence "for: 1h".
+        - alert: PITRBackupTooOld
+          expr: |
+            time() - max(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp) > 26 * 3600
+              or absent(barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+          for: 1h
+          labels: {severity: warning}
+          annotations:
+            summary: "No full copy of Postgres on pi4 in the last 26 h (kubectl -n data get backups.postgresql.cnpg.io)"
