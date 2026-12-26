@@ -1,0 +1,22 @@
+# The Barman Cloud plugin, installed by k3s's own Helm controller. In the lab an Argo CD app does this (step C).
+# The certificates are ours (Secrets barman-cloud-server-tls and -client-tls), so cert-manager is not needed.
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: cnpg-barman
+  namespace: kube-system
+spec:
+  repo: https://cloudnative-pg.github.io/charts
+  chart: plugin-barman-cloud
+  version: 0.9.0
+  targetNamespace: cnpg-system
+  valuesContent: |
+    certificate:
+      createClientCertificate: false
+      createServerCertificate: false
+      createIssuer: false
+    nodeSelector:
+      lab/tier: main
+    resources:
+      requests: {memory: 64Mi}
+      limits: {memory: 256Mi}

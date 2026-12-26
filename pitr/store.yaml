@@ -1,0 +1,47 @@
+# Where Postgres sends its changes (WAL) and its nightly full copy: Garage on pi4, over Tailscale.
+# Everything is encrypted with our own key (SSE-C) before it reaches pi4's disk. Without that key it is useless.
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: pitr
+  namespace: data
+spec:
+  retentionPolicy: 14d
+  configuration:
+    destinationPath: s3://pitr/
+    endpointURL: http://100.104.110.45:3900
+    s3AddressingStyle: path
+    s3Credentials:
+      accessKeyId: {name: pg-pitr, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: pg-pitr, key: SECRET_ACCESS_KEY}
+      region: {name: pg-pitr, key: REGION}
+      sseCustomerKey: {name: pg-pitr, key: SSE_KEY}
+    wal:
+      compression: zstd
+      maxParallel: 4
+    data:
+      compression: zstd
+      immediateCheckpoint: true
+  instanceSidecarConfiguration:
+    # Newer S3 clients add checksums that not every S3 server knows.
+    env:
+      - {name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required}
+      - {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}
+    resources:
+      requests: {memory: 128Mi}
+      limits: {memory: 512Mi}
+---
+# Full copy every night at 10:00 UTC = 05:00 in winter, 06:00 in summer. Six fields: the first one is seconds.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: pg-pitr
+  namespace: data
+spec:
+  schedule: "0 0 10 * * *"
+  immediate: true
+  backupOwnerReference: self
+  cluster: {name: pg}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

@@ -1,0 +1,37 @@
+# Both the live Postgres and a restored copy may reach Garage on pi4 (Tailscale IP).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-pitr
+  namespace: data
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: cnpg.io/cluster, operator: In, values: [pg, pg-restore]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 100.104.110.45/32}
+      ports:
+        - {port: 3900, protocol: TCP}
+---
+# The restored copy: only its operator reaches it, and it reaches only the Kubernetes API (and Garage, above).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pg-restore
+  namespace: data
+spec:
+  podSelector: {matchLabels: {cnpg.io/cluster: pg-restore}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cnpg-system}}
+      ports:
+        - {port: 8000, protocol: TCP}
+        - {port: 5432, protocol: TCP}
+  egress:
+    - to:
+        - ipBlock: {cidr: 192.168.68.201/32}
+      ports:
+        - {port: 6443, protocol: TCP}
