@@ -280,7 +280,7 @@ metadata:
     gethomepage.dev/name: Airflow
     gethomepage.dev/group: Platform
     gethomepage.dev/weight: "40"
-    gethomepage.dev/icon: airflow.png
+    gethomepage.dev/icon: apache-airflow.png
     gethomepage.dev/description: Scheduled jobs
     gethomepage.dev/href: https://airflow.tail5d6999.ts.net
     gethomepage.dev/pod-selector: app=airflow-api-server
